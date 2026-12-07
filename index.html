@@ -739,18 +739,32 @@ async function parseArchive(zip, prevFollowers, hintUser) {
     }
 
     async function handleZipUpload(e) {
-      const file = e.target.files[0]; if (!file) return;
-      const n = document.getElementById('ig-note'); n.classList.remove('hidden'); n.textContent = 'Читаю архив…';
+      const file = e.target.files[0];
+      if (!file) return;
+      
       try {
         const zip = await JSZip.loadAsync(file);
+        
+        // Получаем предыдущий список подписчиков для отслеживания отписок
         const { data: prev } = await db.from('ig_analytics').select('followers_list').eq('owner_id', activeOwnerId).order('snapshot_date', { ascending: false }).limit(1);
-        const summary = await parseArchive(zip, prev?.[0]?.followers_list || [], document.getElementById('dash-username').textContent.slice(1));
-        if (!summary.counts.followers && !summary.counts.following) throw new Error('В архиве не найдены файлы подписчиков. Нужен экспорт в формате JSON.');
-        const fl = summary.fl; delete summary.fl;
-        const { error } = await db.from('ig_analytics').insert({ owner_id: activeOwnerId, followers_list: fl, stats_summary: summary });
-        if (error) throw new Error('Не удалось сохранить: ' + error.message);
-        e.target.value = ''; await loadUserData(activeOwnerId, document.getElementById('dash-username').textContent.slice(1));
-      } catch (err) { console.error(err); n.textContent = 'Ошибка: ' + err.message; }
+        const prevFollowers = prev?.[0]?.followers_list || [];
+
+        // Запускаем парсер
+        const summary = await parseArchive(zip, prevFollowers, currentProfile?.username);
+
+        // Сохраняем в Supabase
+        await db.from('ig_analytics').insert({
+          owner_id: activeOwnerId,
+          followers_list: summary.notFollowingBack ? [...fset || []] : [],
+          stats_summary: summary
+        });
+
+        alert('Архив успешно обработан и сохранен!');
+        location.reload();
+      } catch (err) {
+        console.error('Ошибка архива:', err);
+        alert('Ошибка при разборе архива: ' + err.message);
+      }
     }
 
 
