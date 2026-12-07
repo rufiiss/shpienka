@@ -1,0 +1,7 @@
+[build]
+  publish = "." # или папка сборки, например "dist", если используете Vite/React
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

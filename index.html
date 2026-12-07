@@ -1,0 +1,1151 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SHPIENKA</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #fafafa;
+      color: #18181b;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+    .hidden { display: none !important; }
+    .container { max-width: 1024px; margin: 0 auto; padding: 0 16px; }
+    .card { background: #ffffff; border: 1px solid #e4e4e7; border-radius: 16px; padding: 24px; box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.02); }
+    
+    .btn-dark { background-color: #18181b; color: #ffffff; font-weight: 500; border-radius: 12px; padding: 10px 16px; border: none; cursor: pointer; transition: background 0.2s; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
+    .btn-dark:hover { background-color: #27272a; }
+    
+    .btn-light { background-color: #f4f4f5; color: #18181b; font-weight: 500; border-radius: 10px; padding: 8px 14px; border: 1px solid #e4e4e7; cursor: pointer; transition: all 0.2s; font-size: 13px; }
+    .btn-light:hover { background-color: #ececee; border-color: #d4d4d8; }
+
+    .btn-rose-light { background-color: #fff1f2; color: #db2777; font-weight: 500; border-radius: 10px; padding: 8px 14px; border: none; cursor: pointer; transition: background 0.2s; font-size: 13px; }
+    .btn-rose-light:hover { background-color: #ffe4e6; }
+
+    .input-field { width: 100%; background-color: #fafafa; border: 1px solid #e4e4e7; border-radius: 12px; padding: 10px 14px; font-size: 13px; color: #18181b; outline: none; transition: border-color 0.2s; }
+    .input-field:focus { border-color: #a1a1aa; background-color: #ffffff; }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 3px; }
+    .grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+    .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px}
+    .stat{padding:16px}.stat b{display:block;font-size:20px;margin-top:4px}.stat small{display:block;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:#a1a1aa}
+    .h3{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:#a1a1aa;margin-bottom:14px}
+    .ul{list-style:none;display:flex;flex-direction:column;gap:6px;max-height:380px;overflow-y:auto;font-size:12px}
+    .ul li{background:#fafafa;border:1px solid #e4e4e7;border-radius:8px;padding:8px 12px;display:flex;justify-content:space-between;gap:8px}
+    .ul a{color:inherit;text-decoration:none}.ul small{color:#a1a1aa}
+    .note{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:12px;padding:12px 14px;font-size:12px;line-height:1.5}
+    .bars{display:flex;align-items:flex-end;gap:2px;height:90px}.bars i{flex:1;background:#db2777;border-radius:3px 3px 0 0;min-height:2px;opacity:.85}
+    .lbl{display:flex;justify-content:space-between;font-size:10px;color:#a1a1aa;margin-top:4px}
+    .chip{display:inline-block;background:#fff1f2;color:#db2777;border-radius:99px;padding:4px 10px;font-size:12px;margin:2px;cursor:pointer;border:none}
+    .tip{padding:8px 0;border-bottom:1px solid #f4f4f5;font-size:13px;line-height:1.5}
+    table.t{width:100%;border-collapse:collapse;font-size:12px}table.t td,table.t th{padding:8px 6px;border-bottom:1px solid #f4f4f5;text-align:left}
+  </style>
+</head>
+<body>
+
+  <!-- НАВБАР -->
+  <nav style="border-bottom: 1px solid #e4e4e7; background: rgba(255,255,255,0.85); backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 50;">
+    <div class="container" style="height: 64px; display: flex; justify-content: space-between; align-items: center;">
+      <div style="font-weight: 700; font-size: 16px; letter-spacing: -0.025em; display: flex; align-items: center; gap: 8px;">
+        <span style="width: 8px; height: 8px; border-radius: 50%; background: #db2777; display: inline-block;"></span>
+        SHPIENKA
+      </div>
+      <div id="nav-actions" style="display: flex; align-items: center; gap: 10px;">
+        <button onclick="showLogin()" id="btn-login-nav" class="btn-light">Вход в кабинет</button>
+        <button onclick="logout()" id="btn-logout-nav" class="hidden btn-rose-light">Выйти</button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- АДМИН-ПАНЕЛЬ -->
+  <div id="admin-bar" class="hidden" style="background: #f4f4f5; border-bottom: 1px solid #e4e4e7; padding: 14px 16px; font-size: 12px;">
+    <div class="container" style="display: flex; flex-direction: column; gap: 12px;">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
+        <div style="display: flex; align-items: center; gap: 8px; font-weight: 500; color: #3f3f46;">
+          <span> Панель Админа — Просмотр юзера:</span>
+          <select id="admin-user-select" onchange="switchViewedUser(this.value)" class="input-field" style="width: auto; padding: 4px 10px; font-size: 12px;">
+          </select>
+        </div>
+        <button onclick="toggleCreateUserModal(true)" class="btn-dark" style="padding: 6px 12px; font-size: 12px;">+ Создать пользователя</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- МОДАЛЬНОЕ ОКНО СОЗДАНИЯ ПОЛЬЗОВАТЕЛЯ -->
+  <div id="create-user-modal" class="hidden" style="position: fixed; inset: 0; background: rgba(0,0,0,0.4); backdrop-filter: blur(4px); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px;">
+    <div class="card" style="width: 100%; max-width: 400px; position: relative;">
+      <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 16px;">Новый пользователь</h3>
+      <form onsubmit="handleCreateUser(event)" style="display: flex; flex-direction: column; gap: 12px;">
+        <div>
+          <label style="font-size: 11px; color: #71717a; display: block; margin-bottom: 4px;">Email</label>
+          <input type="email" id="new-user-email" required class="input-field" placeholder="user@example.com" />
+        </div>
+        <div>
+          <label style="font-size: 11px; color: #71717a; display: block; margin-bottom: 4px;">Никнейм (@username)</label>
+          <input type="text" id="new-user-username" required class="input-field" placeholder="username" />
+        </div>
+        <div>
+          <label style="font-size: 11px; color: #71717a; display: block; margin-bottom: 4px;">Пароль</label>
+          <input type="password" id="new-user-password" required class="input-field" placeholder="Минимум 6 символов" />
+        </div>
+        <div style="display: flex; gap: 8px; margin-top: 8px;">
+          <button type="submit" class="btn-dark" style="flex: 1;">Создать</button>
+          <button type="button" onclick="toggleCreateUserModal(false)" class="btn-light" style="flex: 1;">Отмена</button>
+        </div>
+      </form>
+      <p id="create-user-error" class="hidden" style="color: #e11d48; font-size: 11px; margin-top: 8px; text-align: center;"></p>
+    </div>
+  </div>
+
+  <main class="container" style="padding-top: 40px; padding-bottom: 40px;">
+
+    <!-- 0. СТАРТОВАЯ СТРАНИЦА -->
+    <section id="landing-view" class="hidden" style="max-width: 420px; margin: 0 auto;">
+      <div class="card">
+        <div style="text-align: center; margin-bottom: 20px;">
+          <div style="width: 56px; height: 56px; border-radius: 50%; background: #fff1f2; margin: 0 auto 12px; display: flex; align-items: center; justify-content: center; font-size: 24px;">💌</div>
+          <h1 style="font-size: 18px; font-weight: 600; letter-spacing: -0.02em;">Анонимное сообщение</h1>
+          <p style="font-size: 12px; color: #71717a; margin-top: 4px; line-height: 1.5;">Напиши человеку то, что не решаешься сказать в Директ. Получатель увидит только ту подпись, которую ты сам укажешь.</p>
+        </div>
+        <form onsubmit="openUser(event)" style="display: flex; flex-direction: column; gap: 8px;">
+          <label style="font-size: 11px; color: #71717a;">Кому? Ник человека, который зарегистрирован на сайте</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="text" id="open-user" required maxlength="30" placeholder="ник без @" class="input-field" />
+            <button type="submit" class="btn-dark">Продолжить</button>
+          </div>
+        </form>
+        <p id="landing-err" class="hidden" style="color: #e11d48; font-size: 12px; margin-top: 8px;"></p>
+        <div class="note" style="background:#fafafa;border-color:#e4e4e7;color:#3f3f46;margin-top:18px"><b>Зачем регистрация</b>
+          <ul style="margin:8px 0 8px 16px;display:flex;flex-direction:column;gap:4px">
+            <li>своя ссылка для шапки Instagram: друзья пишут тебе анонимные послания</li>
+            <li>личная статистика по архиву Instagram: подписчики, отписки, чистка подписок, итоги года</li>
+            <li>видишь все сообщения и заходы на свою страницу</li>
+            <li>подмигивания и мини-игры с другими участниками</li>
+          </ul>
+          Регистрация по заявке: админ рассмотрит её и ответит. Вход нужен, если аккаунт уже есть.</div>
+        <div style="display: flex; gap: 8px; margin-top: 14px;">
+          <button onclick="showLogin()" class="btn-light" style="flex: 1;">Войти</button>
+          <button onclick="showRequest()" class="btn-dark" style="flex: 1;">Подать заявку</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1. ЭКРАН ГОСТЯ -->
+    <section id="guest-view" class="hidden" style="max-width: 420px; margin: 0 auto;">
+      <div class="card">
+        <div style="text-align: center; margin-bottom: 24px;">
+          <div style="width: 56px; height: 56px; border-radius: 50%; background: #f4f4f5; border: 1px solid #e4e4e7; margin: 0 auto 12px; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 600; color: #52525b;">
+            @
+          </div>
+          <h1 id="guest-target-name" style="font-size: 18px; font-weight: 600; letter-spacing: -0.02em;">@username</h1>
+          <p style="font-size: 12px; color: #71717a; margin-top: 4px;">Оставь анонимный след или отправь тайное сообщение</p>
+        </div>
+
+        <div style="margin-bottom: 20px;">
+          <label style="display: block; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #a1a1aa; margin-bottom: 8px;">Зачем зашел(а)?</label>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;" id="vibe-buttons">
+            <button type="button" onclick="selectVibe(this, ' Просто смотрю')" class="vibe-btn btn-light" style="text-align: left; justify-content: flex-start;"> Просто смотрю</button>
+            <button type="button" onclick="selectVibe(this, ' Полюбоваться')" class="vibe-btn btn-light" style="text-align: left; justify-content: flex-start;"> Полюбоваться</button>
+            <button type="button" onclick="selectVibe(this, ' Сталкерю')" class="vibe-btn btn-light" style="text-align: left; justify-content: flex-start;"> Сталкерю</button>
+            <button type="button" onclick="selectVibe(this, ' Знакомые')" class="vibe-btn btn-light" style="text-align: left; justify-content: flex-start;"> Знакомые</button>
+          </div>
+        </div>
+
+        <div id="guest-extra"></div>
+        <form onsubmit="sendAnonymousMessage(event)" style="display: flex; flex-direction: column; gap: 14px;">
+          <div>
+            <label style="display: block; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #a1a1aa; margin-bottom: 6px;">Анонимное послание</label>
+            <textarea id="anon-text" rows="3" maxlength="500" required placeholder="Напиши то, что не решаешься сказать в Директ..." class="input-field" style="resize: vertical;"></textarea>
+          </div>
+          <div>
+            <input type="text" id="anon-hint" placeholder="Твой ник или подсказка (необязательно)" class="input-field" />
+          </div>
+          <button type="submit" class="btn-dark" style="width: 100%;">Отправить анонимно</button>
+        </form>
+        <p id="guest-status" class="hidden" style="text-align: center; color: #059669; font-size: 12px; font-weight: 500; margin-top: 16px;"></p>
+        <div class="note" style="background:#fafafa;border-color:#e4e4e7;color:#3f3f46;margin-top:18px"><b>Зачем регистрация</b>
+          <ul style="margin:8px 0 8px 16px;display:flex;flex-direction:column;gap:4px">
+            <li>своя ссылка для шапки Instagram: друзья пишут тебе анонимные послания</li>
+            <li>личная статистика по архиву Instagram: подписчики, отписки, чистка подписок, итоги года</li>
+            <li>видишь все сообщения и заходы на свою страницу</li>
+            <li>подмигивания и мини-игры с другими участниками</li>
+          </ul>
+          Регистрация по заявке: админ рассмотрит её и ответит. Вход нужен, если аккаунт уже есть.</div>
+        <div style="display: flex; gap: 8px; margin-top: 14px;">
+          <button type="button" onclick="showLogin()" class="btn-light" style="flex: 1;">Войти</button>
+          <button type="button" onclick="showRequest()" class="btn-dark" style="flex: 1;">Подать заявку</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. ЭКРАН ВХОДА -->
+    <section id="login-view" class="hidden" style="max-width: 380px; margin: 40px auto 0;">
+      <div class="card">
+        <h2 style="font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center;">Вход в статистику</h2>
+        <form onsubmit="handleLogin(event)" style="display: flex; flex-direction: column; gap: 14px;">
+          <input type="email" id="login-email" required placeholder="Email" class="input-field" />
+          <input type="password" id="login-password" required placeholder="Пароль" class="input-field" />
+          <button type="submit" class="btn-dark" style="width: 100%;">Войти</button>
+        </form>
+        <p id="login-error" class="hidden" style="color: #e11d48; font-size: 12px; margin-top: 12px; text-align: center;"></p>
+        <p style="text-align: center; font-size: 12px; margin-top: 16px;"><a href="#" onclick="showHome();return false" style="color: #71717a;">← Назад</a></p>
+      </div>
+    </section>
+
+    <!-- ЗАЯВКА НА РЕГИСТРАЦИЮ -->
+    <section id="request-view" class="hidden" style="max-width: 420px; margin: 0 auto;">
+      <div class="card">
+        <h2 style="font-size: 16px; font-weight: 600; text-align: center; margin-bottom: 6px;">Заявка на регистрацию</h2>
+        <p style="font-size: 12px; color: #71717a; text-align: center; margin-bottom: 18px;">Админ рассмотрит заявку и ответит. После отправки ты получишь код — по нему здесь же можно посмотреть ответ.</p>
+        <form onsubmit="sendRequest(event)" style="display: flex; flex-direction: column; gap: 12px;">
+          <input type="email" id="rq-email" required maxlength="120" placeholder="Email для входа" class="input-field" />
+          <input type="text" id="rq-username" required maxlength="30" placeholder="Желаемый ник (латиница, цифры, . _)" class="input-field" />
+          <input type="text" id="rq-contact" maxlength="120" placeholder="Instagram или Telegram для связи (необязательно)" class="input-field" />
+          <textarea id="rq-message" rows="3" maxlength="500" placeholder="Пара слов о себе и зачем нужен доступ" class="input-field" style="resize: vertical;"></textarea>
+          <input type="text" id="rq-site" tabindex="-1" autocomplete="off" aria-hidden="true" style="position: absolute; left: -9999px;" />
+          <button type="submit" class="btn-dark" style="width: 100%;">Отправить заявку</button>
+        </form>
+        <p id="rq-status" class="hidden" style="text-align: center; font-size: 12px; font-weight: 500; margin-top: 14px; line-height: 1.5; word-break: break-word;"></p>
+        <div style="border-top: 1px solid #f4f4f5; margin-top: 20px; padding-top: 16px;">
+          <label style="display: block; font-size: 11px; color: #71717a; margin-bottom: 6px;">Уже отправляли? Проверь ответ по коду</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="text" id="rq-code" maxlength="32" placeholder="Код заявки" class="input-field" />
+            <button type="button" class="btn-light" onclick="checkRequest()">Проверить</button>
+          </div>
+          <div id="rq-result" style="font-size: 13px; margin-top: 10px; line-height: 1.5;"></div>
+        </div>
+        <p style="text-align: center; font-size: 12px; margin-top: 16px;"><a href="#" onclick="closeRequest();return false" style="color: #71717a;">← Назад</a></p>
+      </div>
+    </section>
+
+    <!-- 3. КАБИНЕТ -->
+    <section id="dashboard-view" class="hidden" style="display: flex; flex-direction: column; gap: 24px;">
+      
+      <div class="card" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px;">
+        <div>
+          <h2 style="font-size: 16px; font-weight: 600;">Аналитика: <span id="dash-username" style="color: #db2777;">@user</span></h2>
+          <p style="font-size: 12px; color: #71717a; margin-top: 4px;">Ссылка для шапки Instagram: <code id="share-link" style="background: #f4f4f5; padding: 2px 6px; border-radius: 4px; color: #27272a; font-size: 11px; user-select: all;"></code></p>
+        </div>
+        <div>
+          <label class="btn-dark" style="cursor: pointer;">
+            <span> Загрузить ZIP архив Instagram</span>
+           <input type="file" id="ig-zip-input" accept=".zip" style="display: none;" onchange="handleZipUpload(event)">
+          </label>
+        </div>
+      </div>
+
+      <div id="ig-note" class="hidden note"></div>
+      <div class="grid4" id="stats-cards"></div>
+      <div id="tabs" style="display:flex;gap:6px;border-bottom:1px solid #e4e4e7;padding-bottom:8px;overflow-x:auto"></div>
+      <div id="tab-body"></div>
+    </section>
+  </main>
+
+  <script>
+    // === ВАШИ ДАННЫЕ SUPABASE ===
+    const SUPABASE_URL = 'https://fpudfywdusuxptivtykg.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_bXjpOWUI8haiuK4o21rMQw_-vTD4I0z';
+    // ============================
+
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    let currentUser = null;
+    let currentProfile = null;
+    let activeOwnerId = null;
+    let guestTargetOwnerId = null;
+    let currentVisitId = null;
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      const params = new URLSearchParams(window.location.search);
+      const targetUsername = params.get('u');
+
+      const { data: { session } } = await db.auth.getSession();
+
+      if (targetUsername) {
+        await initGuestMode(targetUsername);
+      } else if (session) {
+        await initDashboard(session.user);
+      } else {
+        showHome();
+      }
+    });
+
+    let visitorIp = 'Скрыт';
+    let loggedInGuestUsername = null;
+
+    async function initGuestMode(username) {
+      document.getElementById('guest-view').classList.remove('hidden');
+      document.getElementById('guest-target-name').textContent = '@' + username;
+
+      const { data: { session } } = await db.auth.getSession();
+      if (session?.user) {
+        const { data: guestProf } = await db.from('profiles').select('username').eq('id', session.user.id).maybeSingle();
+        if (guestProf) loggedInGuestUsername = '@' + guestProf.username;
+      }
+
+      const { data: profile } = await db.from('profiles').select('id').eq('username', username).single();
+      if (!profile) {
+        document.getElementById('guest-target-name').textContent = 'Пользователь не найден';
+        return;
+      }
+      guestTargetOwnerId = profile.id;
+      guestExtra(username);
+
+      const device = /iPhone|iPad/i.test(navigator.userAgent) ? 'iOS (iPhone/iPad)' :
+                     /Android/i.test(navigator.userAgent) ? 'Android' : 'ПК / Ноутбук';
+      let city = 'Не определен';
+      try {
+        const geo = await fetch('https://ipapi.co/json/').then(r => r.json());
+        if (geo.city) city = `${geo.city}, ${geo.country_name}`;
+        if (geo.ip) visitorIp = geo.ip;
+      } catch (e) {}
+
+      const { data: visit } = await db.from('guest_visits').insert({
+        owner_id: guestTargetOwnerId,
+        device_info: device,
+        city: city,
+        vibe_reaction: 'Без реакции',
+        visitor_username: loggedInGuestUsername,
+        visitor_ip: visitorIp
+      }).select().single();
+
+      if (visit) currentVisitId = visit.id;
+    }
+
+    async function sendAnonymousMessage(e) {
+      e.preventDefault();
+      if (!guestTargetOwnerId) return;
+      if (Date.now() - lastSent < 30000) { const st = document.getElementById('guest-status'); st.textContent = 'Подожди полминуты перед следующим сообщением'; st.classList.remove('hidden'); return; }
+      lastSent = Date.now();
+      const text = document.getElementById('anon-text').value.trim().slice(0, 500);
+      const hint = document.getElementById('anon-hint').value;
+
+      await db.from('anonymous_messages').insert({
+        owner_id: guestTargetOwnerId,
+        message_text: text,
+        sender_hint: hint || 'Аноним',
+        real_sender_username: loggedInGuestUsername,
+        visit_id: currentVisitId,
+        sender_ip: visitorIp
+      });
+
+      e.target.reset();
+      const status = document.getElementById('guest-status');
+      status.textContent = '✅ Послание доставлено!';
+      status.classList.remove('hidden');
+    }
+
+    async function selectVibe(btn, vibeText) {
+      document.querySelectorAll('.vibe-btn').forEach(b => { b.style.borderColor = '#e4e4e7'; b.style.background = '#f4f4f5'; });
+      btn.style.borderColor = '#18181b'; btn.style.background = '#ffffff';
+      guestVibe = vibeText.trim(); await pushVibe();
+    }
+
+    function showLogin() {
+      document.getElementById('request-view').classList.add('hidden');
+      document.getElementById('landing-view').classList.add('hidden');
+      document.getElementById('guest-view').classList.add('hidden');
+      document.getElementById('dashboard-view').classList.add('hidden');
+      document.getElementById('login-view').classList.remove('hidden');
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById('login-email').value;
+      const password = document.getElementById('login-password').value;
+
+      const { data, error } = await db.auth.signInWithPassword({ email, password });
+      if (error) {
+        const errEl = document.getElementById('login-error');
+        errEl.textContent = 'Ошибка: ' + error.message;
+        errEl.classList.remove('hidden');
+        return;
+      }
+      await initDashboard(data.user);
+    }
+
+    async function logout() {
+      await db.auth.signOut();
+      location.href = location.pathname;
+    }
+
+    async function initDashboard(user) {
+      currentUser = user;
+      document.getElementById('login-view').classList.add('hidden');
+      document.getElementById('guest-view').classList.add('hidden');
+      document.getElementById('btn-login-nav').classList.add('hidden');
+      document.getElementById('btn-logout-nav').classList.remove('hidden');
+      document.getElementById('dashboard-view').classList.remove('hidden');
+
+      let { data: profile, error } = await db.from('profiles').select('*').eq('id', user.id).maybeSingle();
+      
+      if (!profile) {
+        const defaultUsername = user.email ? user.email.split('@')[0] : 'admin';
+        const { data: newProf, err: insErr } = await db.from('profiles').upsert({
+          id: user.id,
+          username: defaultUsername,
+          role: 'user'
+        }).select().single();
+        
+        profile = newProf || { id: user.id, username: defaultUsername, role: 'user' };
+      }
+
+      currentProfile = profile;
+      if (profile.role === 'blocked') { alert('Доступ закрыт администратором.'); return logout(); }
+      activeOwnerId = user.id;
+
+      if (profile && profile.role === 'admin') {
+        document.getElementById('admin-bar').classList.remove('hidden');
+        await loadAdminUsersList(user.id);
+        refreshReqCount();
+      }
+
+      await loadUserData(activeOwnerId, profile.username || 'user');
+      loadPlay(); joinLobby();
+    }
+
+    async function loadAdminUsersList(currentUserId) {
+      const { data: allProfiles } = await db.from('profiles').select('id, username, role');
+      const select = document.getElementById('admin-user-select');
+      select.innerHTML = (allProfiles || []).map(p =>
+        `<option value="${p.id}" ${p.id === currentUserId ? 'selected' : ''}>@${p.username} (${p.role})</option>`
+      ).join('');
+    }
+
+    async function switchViewedUser(targetId) {
+      activeOwnerId = targetId;
+      const { data: p } = await db.from('profiles').select('username').eq('id', targetId).single();
+      await loadUserData(targetId, p.username);
+    }
+
+    function toggleCreateUserModal(show) {
+      const modal = document.getElementById('create-user-modal');
+      if (show) {
+        modal.classList.remove('hidden');
+      } else {
+        modal.classList.add('hidden');
+        pendingApproveId = null;
+        document.getElementById('create-user-error').classList.add('hidden');
+      }
+    }
+
+    async function handleCreateUser(e) {
+      e.preventDefault();
+      const email = document.getElementById('new-user-email').value;
+      const username = document.getElementById('new-user-username').value;
+      const password = document.getElementById('new-user-password').value;
+      const errEl = document.getElementById('create-user-error');
+
+      const tmp = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+      const { data, error } = await tmp.auth.signUp({ email, password });
+      
+      if (error) {
+        errEl.textContent = 'Ошибка: ' + error.message;
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      if (data.user) {
+        const { error: profileError } = await db.from('profiles').insert({
+          id: data.user.id,
+          username: username,
+          role: 'user'
+        });
+
+        if (profileError) {
+          errEl.textContent = 'Ошибка профиля: ' + profileError.message;
+          errEl.classList.remove('hidden');
+          return;
+        }
+
+        await finishApprove();
+        alert(`Пользователь @${username} успешно создан!`);
+        toggleCreateUserModal(false);
+        e.target.reset();
+        await loadAdminUsersList(activeOwnerId);
+      }
+    }
+
+/*PARSER_START*/
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Instagram отдаёт кириллицу «поломанной» (UTF-8, прочитанный как latin1) — чиним
+const fixStr = s => {
+  if (!/[\u0080-\u00ff]/.test(s)) return s;
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(s, c => { const k = c.charCodeAt(0); if (k > 255) throw 0; return k; })); }
+  catch { return s; }
+};
+const fx = o => Array.isArray(o) ? o.map(fx) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [fixStr(k), fx(v)])) : typeof o === 'string' ? fixStr(o) : o;
+const topN = (a, n) => Object.entries(a.reduce((m, k) => { if (k) m[k] = (m[k] || 0) + 1; return m; }, {})).sort((x, y) => y[1] - x[1]).slice(0, n);
+const STOP = new Set('просто когда потому который этого только тоже если очень какой чтобы этот есть было будет меня тебя тебе себя чего всё это так уже ещё еще нет там тут вас вам нас мне нам они она его для при про без или that this with have отправили вложение video chat ended started attachment sent вложения'.split(' '));
+const NAME_RE = /имя пользователя|username/i;
+const nrm = s => String(s || '').trim().replace(/^@/, '').toLowerCase();
+const uname = i => nrm(i.string_list_data?.[0]?.value || i.title || (i.label_values || []).find(l => NAME_RE.test(l.label))?.value);
+const tsOf = i => i.string_list_data?.[0]?.timestamp || i.timestamp || 0;
+const ownerOf = i => { const w = (i.label_values || []).find(l => l.title === 'Владелец' || l.title === 'Owner'); return nrm(w?.dict?.[0]?.dict?.find(x => NAME_RE.test(x.label))?.value || i.title); };
+const tagsOf = i => ((i.label_values || []).find(l => l.title === 'Хэштеги' || l.title === 'Hashtags')?.dict || []).map(d => d.dict?.[0]?.value).filter(Boolean);
+const dateStr = t => t ? new Date(t * 1000).toLocaleDateString('ru-RU') : '';
+const GENERIC = new Set('love instagood photooftheday beautiful happy cute like4like likeforlike followforfollow follow4follow follow followme like instagram picoftheday me smile fun l4l f4f tagsforlikes instadaily instalike bestoftheday'.split(' '));
+const hashOf = t => (String(t || '').toLowerCase().match(/#[\p{L}\p{N}_]+/gu) || []).map(x => x.slice(1));
+
+async function parseArchive(zip, prevFollowers, hintUser) {
+  const files = Object.values(zip.files).filter(f => !f.dir && /\.json$/i.test(f.name));
+  const rd = async f => fx(JSON.parse(await f.async('string')));
+  const all = async re => { const r = []; for (const f of files.filter(f => re.test(f.name))) r.push(await rd(f)); return r; };
+  const list = d => Array.isArray(d) ? d : (d && Object.values(d).find(Array.isArray)) || [];
+  const flat = async re => (await all(re)).flatMap(list);
+  const now = Date.now();
+  const Y = {}, Yb = y => Y[y] ??= { likes: 0, comments: 0, posts: 0, stories: 0, followers: 0, sent: 0, received: 0, months: Array(12).fill(0), hours: Array(24).fill(0), likeOwners: [], cmOwners: [], words: [], emoji: [] };
+
+  // --- подписчики / подписки / списки ---
+  const fol = (await flat(/followers_and_following\/followers_\d+\.json$/)).map(i => ({ u: uname(i), t: tsOf(i) })).filter(f => f.u);
+  const fing = (await flat(/followers_and_following\/following\.json$/)).map(uname).filter(Boolean);
+  const named = async re => (await flat(re)).map(i => ({ username: uname(i), date: dateStr(tsOf(i)) })).filter(b => b.username);
+  const blockedUsers = await named(/blocked_profiles\.json$/);
+  const restricted = await named(/restricted_profiles\.json$/);
+  const closeFriends = (await named(/close_friends\.json$/)).map(x => x.username);
+  const pending = await named(/follow_requests_you.ve_received\.json$/);
+  const fset = new Set(fol.map(f => f.u)), gset = new Set(fing);
+  const prev = new Set(prevFollowers || []);
+  const followMonths = {};
+  fol.forEach(f => { if (f.t) { const k = new Date(f.t * 1000).toISOString().slice(0, 7); followMonths[k] = (followMonths[k] || 0) + 1; } });
+
+  // --- ваша активность ---
+  const likes = await flat(/likes\/liked_posts\.json$/);
+  const comments = await flat(/comments\/(post_comments(_\d+)?|reels_comments)\.json$/);
+  const storyLikes = await flat(/story_likes\.json$/);
+  const viewed = await flat(/story_interactions\/stories_viewed\.json$/);
+  const pu = (await all(/personal_information\/personal_information\.json$/))[0]?.profile_user?.[0]?.string_map_data || {};
+  const self = nrm(pu.Username?.value || hintUser);
+  const others = a => a.filter(u => u && u !== self);
+  const cmAll = comments.map(c => nrm(c.string_map_data?.['Media Owner']?.value));
+  const likeOwners = others(likes.map(ownerOf)), cmOwners = others(cmAll), slOwners = others(storyLikes.map(ownerOf)), viewOwners = others(viewed.map(ownerOf));
+  const selfComments = cmAll.filter(u => u && u === self).length;
+  const engaged = new Set([...likeOwners, ...cmOwners, ...slOwners, ...viewOwners, ...closeFriends]);
+  const cleanAll = fing.filter(u => !fset.has(u) && !engaged.has(u));
+  const silentAll = fol.filter(f => !engaged.has(f.u)).map(f => f.u);
+  const likeHours = Array(24).fill(0), likeWd = Array(7).fill(0);
+  likes.forEach(l => { const d = new Date(tsOf(l) * 1000); likeHours[d.getHours()]++; likeWd[(d.getDay() + 6) % 7]++; });
+  const flag = a => a.map(([u, n]) => [u, n, fset.has(u)]);
+
+  // --- Direct ---
+  const th = {};
+  for (const f of files.filter(f => /messages\/inbox\/.+\/message_\d+\.json$/.test(f.name))) {
+    const d = await rd(f), k = f.name.replace(/\/message_\d+\.json$/, '');
+    (th[k] ??= { title: d.title, parts: (d.participants || []).map(p => p.name), msgs: [] }).msgs.push(...(d.messages || []));
+  }
+  const pc = {}; Object.values(th).forEach(t => t.parts.forEach(n => pc[n] = (pc[n] || 0) + 1));
+  const me = Object.entries(pc).sort((a, b) => b[1] - a[1])[0]?.[0];
+  const dm = { hoursIn: Array(24).fill(0), hoursOut: Array(24).fill(0), wdIn: Array(7).fill(0), sent: 0, received: 0, voice: 0, media: 0 };
+  const wordC = [], emoC = [], chats = [];
+  for (const t of Object.values(th)) {
+    let mine = 0, theirs = 0, last = null;
+    for (const m of t.msgs) {
+      const my = m.sender_name === me, d = new Date(m.timestamp_ms), h = d.getHours();
+      const yy = Yb(d.getFullYear()); my ? yy.sent++ : yy.received++;
+      if (my) { mine++; dm.hoursOut[h]++; } else { theirs++; dm.hoursIn[h]++; dm.wdIn[(d.getDay() + 6) % 7]++; }
+      if (!last || m.timestamp_ms > last.timestamp_ms) last = m;
+      if (m.audio_files) dm.voice++;
+      if (m.photos || m.videos) dm.media++;
+      if (my && m.content) {
+        (m.content.toLowerCase().match(/[а-яёa-z]{4,}/g) || []).forEach(w => { if (!STOP.has(w)) { wordC.push(w); yy.words.push(w); } });
+        (m.content.match(/\p{Extended_Pictographic}/gu) || []).forEach(e => { emoC.push(e); yy.emoji.push(e); });
+      }
+    }
+    dm.sent += mine; dm.received += theirs;
+    chats.push({ chatWith: t.title, total: t.msgs.length, mine, theirs, last: last?.timestamp_ms || 0, lastMine: last?.sender_name === me, group: t.parts.length > 2 });
+  }
+  chats.sort((a, b) => b.total - a.total);
+  const days = c => Math.round((now - c.last) / 864e5);
+  dm.top = chats.slice(0, 15);
+  dm.cold = chats.filter(c => !c.group && c.total >= 100 && days(c) > 60).slice(0, 10).map(c => ({ ...c, days: days(c) }));
+  dm.waiting = chats.filter(c => !c.group && !c.lastMine && days(c) < 60 && c.total >= 5).sort((a, b) => b.last - a.last).slice(0, 10).map(c => ({ ...c, days: days(c) }));
+  dm.words = topN(wordC, 20); dm.emoji = topN(emoC, 12);
+  dm.requests = new Set(files.filter(f => /messages\/message_requests\/.+\/message_\d+\.json$/.test(f.name)).map(f => f.name.replace(/\/[^/]+$/, ''))).size;
+
+  // --- посты, сторис, профиль, insights ---
+  const postsRaw = await flat(/media\/posts_\d+\.json$/);
+  const postTs = postsRaw.map(p => p.media?.[0]?.creation_timestamp).filter(Boolean);
+  const captions = [...postsRaw, ...(await flat(/media\/reels\.json$/))].map(p => p.title || p.media?.[0]?.title || '');
+  const storyTs = (await flat(/media\/stories\.json$/)).map(s => s.creation_timestamp).filter(Boolean);
+  const ago = a => a.length ? Math.round((now / 1000 - Math.max(...a)) / 86400) : 999;
+  const im = (await all(/audience_insights\.json$/))[0]?.organic_insights_audience?.[0]?.string_map_data || {};
+  const gv = k => parseInt(String(im[k]?.value || '').replace(/[^\d]/g, '')) || 0;
+
+  const yOf = t => new Date(t * 1000).getFullYear();
+  likes.forEach(l => { const t = tsOf(l); if (!t) return; const d = new Date(t * 1000), y = Yb(d.getFullYear()), o = ownerOf(l); y.likes++; y.months[d.getMonth()]++; y.hours[d.getHours()]++; if (o && o !== self) y.likeOwners.push(o); });
+  comments.forEach(c => { const t = Object.values(c.string_map_data || {}).find(v => v.timestamp)?.timestamp; if (!t) return; const y = Yb(yOf(t)), o = nrm(c.string_map_data?.['Media Owner']?.value); y.comments++; if (o && o !== self) y.cmOwners.push(o); });
+  postTs.forEach(t => Yb(yOf(t)).posts++); storyTs.forEach(t => Yb(yOf(t)).stories++); fol.forEach(f => { if (f.t) Yb(yOf(f.t)).followers++; });
+  const maxY = new Date().getFullYear(), wrapped = {};
+  Object.entries(Y).forEach(([y, v]) => { if (y >= 2010 && y <= maxY && (v.likes + v.comments + v.posts + v.stories + v.followers + v.sent) > 0) wrapped[y] = { likes: v.likes, comments: v.comments, posts: v.posts, stories: v.stories, followers: v.followers, sent: v.sent, received: v.received, months: v.months, hours: v.hours, topLiked: topN(v.likeOwners, 5), topCommented: topN(v.cmOwners, 5), words: topN(v.words, 8), emoji: topN(v.emoji, 6) }; });
+  return {
+    v: 2, wrapped, at: now, fl: fol.map(f => f.u),
+    profile: { username: pu.Username?.value || '', name: pu.Name?.value || '', bio: pu.Bio?.value || '' },
+    insights: { real: gv('Подписчики') || gv('Followers'), range: im['Диапазон дат']?.value || im['Date range']?.value || '', gained: gv('Подписки') || gv('Follows'), lost: gv('Отмены подписки') || gv('Unfollows') },
+    counts: { followers: fol.length, following: fing.length, mutual: fol.filter(f => gset.has(f.u)).length, blocked: blockedUsers.length, pending: pending.length, likes: likes.length, comments: comments.length, messages: dm.sent + dm.received, chats: chats.length, posts: postTs.length, stories: storyTs.length },
+    notFollowingBack: fing.filter(u => !fset.has(u)), fans: fol.filter(f => !gset.has(f.u)).map(f => f.u),
+    newFollowers: prev.size ? fol.filter(f => !prev.has(f.u)).map(f => f.u) : [], unfollowers: prev.size ? [...prev].filter(u => !fset.has(u)) : [],
+    blockedUsers, restricted, pending, closeFriends,
+    oldestFollowers: [...fol].sort((a, b) => a.t - b.t).slice(0, 15).map(f => ({ username: f.u, date: dateStr(f.t) })),
+    silentFollowers: silentAll.slice(0, 60), silentTotal: silentAll.length,
+    cleanup: cleanAll.slice(0, 60), cleanupTotal: cleanAll.length,
+    topLiked: flag(topN(likeOwners, 15)), topCommented: flag(topN(cmOwners, 10)), topStories: flag(topN(slOwners, 10)), topViewed: flag(topN(viewOwners, 10)),
+    tags: topN(likes.flatMap(tagsOf).map(t => nrm(t).replace(/^#/, '')).filter(t => t && !GENERIC.has(t)), 20), myTags: topN(captions.flatMap(hashOf).filter(t => !GENERIC.has(t)), 15), selfComments, likeHours, likeWd, followMonths, dm,
+    activity: { lastPostDays: ago(postTs), lastStoryDays: ago(storyTs), stories30d: storyTs.filter(t => now / 1000 - t < 2592000).length, posts90d: postTs.filter(t => now / 1000 - t < 7776000).length }
+  };
+}
+/*PARSER_END*/
+
+    let S = null, G = { visits: [], msgs: [] }, hist = [], curTab = 'overview', REQ = [], reqPending = 0, pendingApproveId = null, playBadge = 0, wrYear = null, PL = [], PLN = {}, MYW = [], MYC = [];
+    const TABS = [['overview', '📊 Обзор'], ['followers', '👥 Подписчики'], ['activity', '❤️ Активность'], ['direct', '💬 Direct'], ['growth', '🚀 Продвижение'], ['wrapped', '🎁 Итоги года'], ['play', '🎮 Играть'], ['guests', '🕵️ Гости'], ['admin', '👑 Админ'], ['requests', '📨 Заявки']];
+    const C = (t, b) => `<div class="card"><div class="h3">${t}</div>${b}</div>`;
+    const L = (a, f) => `<ul class="ul">${a && a.length ? a.map(i => `<li>${f(i)}</li>`).join('') : '<li style="color:#a1a1aa;justify-content:center">Пусто</li>'}</ul>`;
+    const COV = s => { const r = s.insights?.real, f = s.counts.followers; return r && f < r * 0.9 ? `<div class="note" style="margin-bottom:10px">В архиве ${f} подписчиков из ${r}. Список неполный, поэтому здесь могут быть люди, которые на самом деле подписаны. Запросите экспорт заново: формат JSON, период «Всё время».</div>` : ''; };
+    const U = u => `<a href="https://instagram.com/${encodeURIComponent(u)}" target="_blank" rel="noopener">@${esc(u)}</a>`;
+    const BARS = (a, lb) => { const m = Math.max(1, ...a); return `<div class="bars">${a.map((v, i) => `<i title="${esc(lb ? lb[i] : i)}: ${v}" style="height:${Math.round(v / m * 100)}%"></i>`).join('')}</div>`; };
+    const CHIPS = a => (a || []).map(([t, n]) => `<span class="chip" style="cursor:default">${esc(t)} <small>${n}</small></span>`).join('') || '—';
+    const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'], HR = Array.from({ length: 24 }, (_, i) => i + ':00');
+    const topIdx = (a, n) => a.map((v, i) => [v, i]).sort((x, y) => y[0] - x[0]).slice(0, n).map(x => x[1]);
+    const dl = (name, text) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); };
+
+    async function loadUserData(ownerId, username) {
+      document.getElementById('dash-username').textContent = '@' + (username || 'user');
+      document.getElementById('share-link').textContent = `${location.origin}${location.pathname.replace(/index\.html$/, '')}?u=${username || 'user'}`;
+      const [v, m, a] = await Promise.all([
+        db.from('guest_visits').select('*').eq('owner_id', ownerId).order('visited_at', { ascending: false }).limit(300),
+        db.from('anonymous_messages').select('*').eq('owner_id', ownerId).order('created_at', { ascending: false }),
+        db.from('ig_analytics').select('snapshot_date,stats_summary').eq('owner_id', ownerId).order('snapshot_date', { ascending: false }).limit(30)
+      ]);
+      G = { visits: v.data || [], msgs: m.data || [] };
+      hist = a.data || [];
+      S = hist[0]?.stats_summary || null;
+      if (['admin', 'requests'].includes(curTab) && currentProfile?.role !== 'admin') curTab = 'overview';
+      renderAll();
+    }
+    function renderAll() { renderCards(); buildTabs(); renderTab(); }
+    function renderCards() {
+      const s = S?.v ? S : null, c = s?.counts || {}, real = s?.insights?.real;
+      const items = [['Подписчики', s ? (real || c.followers) : '—', real && real !== c.followers ? 'в архиве: ' + c.followers : ''], ['Подписки', c.following ?? '—'], ['Взаимные', c.mutual ?? '—'],
+        ['Не взаимно', s?.notFollowingBack.length ?? '—'], ['Ваши фанаты', s?.fans.length ?? '—'], ['Новые / ушли', s ? `+${s.newFollowers.length} / −${s.unfollowers.length}` : '—'],
+        ['Сообщений Direct', c.messages ?? '—'], ['Переходов', G.visits.length], ['Анонимок', G.msgs.length]];
+      document.getElementById('stats-cards').innerHTML = items.map(([t, v, sub]) => `<div class="card stat"><small>${t}</small><b>${esc(v)}</b>${sub ? `<small style="text-transform:none">${esc(sub)}</small>` : ''}</div>`).join('');
+      const n = document.getElementById('ig-note');
+      let txt = '';
+      if (S && !S.v) txt = 'Это снимок старого формата. Загрузите ZIP заново — появятся все разделы.';
+      else if (s && real && real > c.followers * 1.2) txt = `Instagram показывает ${real} подписчиков, а в архив попало только ${c.followers}. Это ограничение выгрузки: при запросе данных выберите формат JSON и период «Всё время», тогда списки (отписки, не взаимно, фанаты) станут точнее. Общее число взято из раздела Insights.`;
+      n.textContent = txt; n.classList.toggle('hidden', !txt);
+    }
+    function buildTabs() {
+      const isA = currentProfile?.role === 'admin';
+      document.getElementById('tabs').innerHTML = TABS.filter(t => !['admin', 'requests'].includes(t[0]) || isA).map(t => `<button class="tab-btn ${t[0] === curTab ? 'btn-dark' : 'btn-light'}" style="padding:8px 14px;font-size:12px;white-space:nowrap" onclick="switchTab('${t[0]}')">${t[1]}${(t[0] === 'requests' ? reqPending : t[0] === 'play' ? playBadge : 0) ? ' (' + (t[0] === 'requests' ? reqPending : playBadge) + ')' : ''}</button>`).join('');
+    }
+    function switchTab(n) { curTab = n; buildTabs(); renderTab(); }
+    function renderTab() {
+      const b = document.getElementById('tab-body');
+      if (curTab === 'guests') { b.innerHTML = tabGuests(); return; }
+      if (curTab === 'admin') { tabAdmin(); return; }
+      if (curTab === 'requests') { tabRequests(); return; }
+      if (curTab === 'play') { tabPlay(); return; }
+      if (!S?.v) { b.innerHTML = C('Нет данных', '<p style="font-size:13px;color:#71717a">Нажмите «Загрузить ZIP архив Instagram» (формат JSON).</p>'); return; }
+      b.innerHTML = { overview: tabOverview, followers: tabFollowers, activity: tabActivity, direct: tabDirect, growth: tabGrowth, wrapped: tabWrapped }[curTab]();
+    }
+    function score(s) {
+      let v = 100; const t = [], a = s.activity, c = s.counts, real = s.insights.real || c.followers, bio = (s.profile.bio || '').trim();
+      if (bio.length < 15) { v -= 10; t.push(`Био слишком короткое («${bio || 'пусто'}»). Напишите, кто вы и чем интересны, добавьте призыв и ссылку.`); }
+      if (a.lastPostDays > 30) { v -= 20; t.push(`Последний пост был ${a.lastPostDays} дн. назад. Нужен ритм: хотя бы 1–2 поста в неделю.`); }
+      if (a.stories30d < 8) { v -= 10; t.push(`За 30 дней историй: ${a.stories30d}. Цель — 3–5 в неделю, лучше с опросами.`); }
+      if (c.following > real * 1.3) { v -= 10; t.push('Вы подписаны на заметно больше аккаунтов, чем у вас подписчиков.'); }
+      if (s.notFollowingBack.length > c.following * 0.5) { v -= 5; t.push(`${s.notFollowingBack.length} аккаунтов из ваших подписок не подписаны в ответ — загляните в «Продвижение → Чистка».`); }
+      if (s.dm.waiting.length > 3) { v -= 5; t.push(`${s.dm.waiting.length} человек ждут ответа в Direct — это самые тёплые контакты.`); }
+      if (s.insights.lost > s.insights.gained) { v -= 5; t.push(`За период ${s.insights.range}: подписок ${s.insights.gained}, отписок ${s.insights.lost}.`); }
+      if (!t.length) t.push('Профиль в отличной форме, так держать!');
+      return { v: Math.max(v, 0), tips: t };
+    }
+    function tabOverview() {
+      const s = S, sc = score(s), mk = Object.keys(s.followMonths).sort().slice(-24), hv = hist.slice().reverse().map(h => h.stats_summary?.insights?.real || h.stats_summary?.counts?.followers || 0);
+      return `<div class="grid2">${C(`Здоровье профиля: ${sc.v}/100`, sc.tips.map(t => `<div class="tip">${esc(t)}</div>`).join(''))}
+        ${C('Подписчики по месяцам (из архива)', BARS(mk.map(k => s.followMonths[k]), mk) + `<div class="lbl"><span>${mk[0] || ''}</span><span>${mk[mk.length - 1] || ''}</span></div>`)}
+        ${C('История загрузок архива', hv.length > 1 ? BARS(hv) + `<div class="lbl"><span>старые</span><span>новые</span></div>` : '<p style="font-size:12px;color:#71717a">Загружайте архив раз в 1–2 недели — тут появится график роста и точные списки отписавшихся.</p>')}
+        ${C('Instagram Insights · ' + esc(s.insights.range), `<div class="tip">Подписчиков: <b>${s.insights.real || '—'}</b></div><div class="tip">Подписок за период: ${s.insights.gained} · Отписок: ${s.insights.lost}</div><div class="tip">Постов в архиве: ${s.counts.posts} · историй: ${s.counts.stories}</div><div class="tip">Лайков поставлено: ${s.counts.likes} · комментариев: ${s.counts.comments}</div>`)}</div>`;
+    }
+    function tabFollowers() {
+      const s = S;
+      const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+      const intro = `<div class="card" style="grid-column:1/-1"><div class="h3">Как читать списки</div><div class="tip"><b>Взаимные</b> — вы подписаны друг на друга: ${s.counts.mutual} (${pct(s.counts.mutual, s.counts.following)}% ваших подписок отвечают взаимностью).</div><div class="tip"><b>Не взаимно</b> — вы подписаны на человека, а он на вас нет.</div><div class="tip"><b>Ваши фанаты</b> — человек подписан на вас, а вы на него нет.</div><div class="tip" style="color:#71717a">Списки строятся по архиву Instagram — это снимок на момент запроса, он мог устареть. Если кто-то попал не в тот список, сверьте дату архива и загрузите свежий.</div></div>`;
+      return `<div class="grid2">${intro}${C('➕ Новые с прошлой загрузки', L(s.newFollowers, U))}${C('➖ Отписались с прошлой загрузки', L(s.unfollowers, U))}
+        ${C(`Вы подписаны, они — нет (${s.notFollowingBack.length})`, COV(s) + L(s.notFollowingBack, U))}${C(`Подписаны на вас, вы — нет (${s.fans.length})`, COV(s) + L(s.fans, U))}
+        ${C('Самые старые подписчики', L(s.oldestFollowers, o => U(o.username) + `<small>${esc(o.date)}</small>`))}${C(`Близкие друзья (${s.closeFriends.length})`, L(s.closeFriends, U))}
+        ${C(`Чёрный список (${s.blockedUsers.length})`, L(s.blockedUsers, b => U(b.username) + `<small>${esc(b.date)}</small>`))}${C(`Входящие заявки (${s.pending.length})`, L(s.pending, b => U(b.username) + `<small>${esc(b.date)}</small>`))}</div>`;
+    }
+    function tabActivity() {
+      const s = S, fl = ([u, n, f]) => U(u) + `<small>${n} ${f ? '✓ подписан' : ''}</small>`;
+      return `<div class="grid2">${C('Кого вы лайкаете чаще всего', L(s.topLiked, fl))}${C('Кому чаще пишете комментарии (без вашего аккаунта)', L(s.topCommented, fl) + `<div class="tip" style="margin-top:8px">Комментарии под вашими же постами (ответы подписчикам): <b>${s.selfComments || 0}</b></div>`)}
+        ${C('Чьи истории лайкаете', L(s.topStories, fl))}${C('Чьи истории/рилсы смотрите', L(s.topViewed, fl))}
+        ${C('Когда вы лайкаете (по часам)', BARS(s.likeHours, HR))}${C('По дням недели', BARS(s.likeWd, WD) + `<div class="lbl">${WD.map(d => `<span>${d}</span>`).join('')}</div>`)}
+        ${C('Интересы (хэштеги в лайкнутых постах, без «мусорных»)', CHIPS(s.tags))}${C('Ваши хэштеги (из ваших постов)', CHIPS(s.myTags))}${C('Подписчики, с которыми вы не взаимодействовали', L(s.silentFollowers, U))}</div>`;
+    }
+    function tabDirect() {
+      const s = S, d = s.dm, nm = c => esc(c.chatWith || 'Диалог') + (c.group ? ' 👥' : '');
+      return `<div class="grid2">${C('Итоги Direct', `<div class="tip">Отправлено: <b>${d.sent}</b> · получено: <b>${d.received}</b></div><div class="tip">Голосовых: ${d.voice} · медиа: ${d.media} · запросов на переписку: ${d.requests}</div>`)}
+        ${C('Топ переписок', L(d.top, c => `${nm(c)}<small>${c.total} (вы ${c.mine} / они ${c.theirs})</small>`))}
+        ${C('Когда вам пишут (по часам)', BARS(d.hoursIn, HR))}${C('Когда пишете вы', BARS(d.hoursOut, HR))}
+        ${C('Ждут вашего ответа', L(d.waiting, c => `${nm(c)}<small>${c.days} дн. назад</small>`))}${C('Остывшие диалоги (60+ дн.)', L(d.cold, c => `${nm(c)}<small>${c.days} дн., ${c.total} сообщ.</small>`))}
+        ${C('Ваши любимые слова', CHIPS(d.words))}${C('Ваши любимые эмодзи', CHIPS(d.emoji))}</div>`;
+    }
+    function tabGrowth() {
+      const s = S, d = s.dm, hrs = topIdx(d.hoursIn, 3).map(h => h + ':00').join(', '), days = topIdx(d.wdIn, 2).map(i => WD[i]).join(', ');
+      const mine = (s.myTags || []).map(x => x[0]), intr = s.tags.map(x => x[0]), tg = [...new Set([...mine.slice(0, 6), ...intr])], ph = mine[0] || intr[0] || 'вашей теме';
+      const plan = [['Пн', `Reels: быстрый совет или тренд про «${ph}»`], ['Вт', 'Stories: опрос или «вопрос–ответ» (4–5 кадров)'], ['Ср', 'Пост-карусель: «топ-5» или чек-лист'], ['Чт', 'Stories: закулисье и ответы на анонимки'], ['Пт', 'Reels или личное фото-пост'], ['Сб', 'Stories: лучшие комментарии + лайкнуть 10 аккаунтов из списка «Вовлечь»'], ['Вс', 'Итоги недели + призыв «пришли анонимку» со ссылкой из шапки']];
+      return `<div class="grid2">${C('⏰ Лучшее время публикаций', `<div class="tip">Часы: <b>${hrs}</b></div><div class="tip">Дни: <b>${days}</b></div><p style="font-size:11px;color:#a1a1aa;margin-top:8px">Оценка по тому, когда вам чаще всего пишут в Direct — в это время ваши контакты онлайн.</p>`)}
+        ${C('📅 План контента на неделю', plan.map(p => `<div class="tip"><b>${p[0]}</b> — ${esc(p[1])}</div>`).join(''))}
+        ${C('# Набор хэштегов', `<div class="tip">${esc(tg.slice(0, 10).map(t => '#' + t).join(' ')) || 'Пока нет данных: теги берутся из ваших постов и лайков'}</div><p style="font-size:11px;color:#a1a1aa;margin:6px 0 10px">Сначала теги из ваших постов, затем интересы из лайков. Общие (#love, #instagood) убраны. Ориентир — 5–10 тегов на пост.</p><button class="btn-light" onclick="navigator.clipboard.writeText(${esc(JSON.stringify(tg.slice(0, 10).map(t => '#' + t).join(' ')))})">Скопировать</button>`)}
+        ${C('🤝 Вовлечь (лайкните их контент)', L(s.silentFollowers.slice(0, 15), U))}
+        ${C('🧹 Чистка подписок: не подписаны в ответ и без вашего взаимодействия (' + (s.cleanupTotal ?? s.cleanup.length) + ')', COV(s) + L(s.cleanup, U))}
+        ${C('📝 Идеи для био', ['Кто вы + чем полезны в одной строке', 'Ваша ниша/город + 1 эмодзи', 'Призыв: «Анонимка → ссылка ниже»', 'Ссылка на вашу страницу-визитку (поле «Ссылка для шапки»)'].map(t => `<div class="tip">${esc(t)}</div>`).join(''))}</div>`;
+    }
+    function tabGuests() {
+      const rt = G.visits.map(v => +((v.vibe_reaction || '').match(/⭐(\d)/) || [])[1]).filter(Boolean), isA = currentProfile?.role === 'admin';
+      const vib = topN(G.visits.map(v => (v.vibe_reaction || '').split(' · ')[0].trim()), 8), hv = Array(24).fill(0);
+      G.visits.forEach(v => hv[new Date(v.visited_at).getHours()]++);
+      const msgs = G.msgs.map(m => `<div style="background:#fafafa;padding:12px;border-radius:12px;border:1px solid #e4e4e7;margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:11px;color:#a1a1aa;margin-bottom:4px"><span>От: <b style="color:#52525b">${esc(m.sender_hint)}</b></span><span>${new Date(m.created_at).toLocaleDateString()} <a href="#" onclick="delMsg('${esc(m.id)}');return false" style="color:#e11d48">✕</a></span></div><p style="font-size:12px;line-height:1.4">${esc(m.message_text)}</p>${isA ? `<div style="margin-top:8px;padding-top:6px;border-top:1px dashed #e4e4e7;font-size:11px;color:#e11d48;font-family:monospace">👑 ${esc(m.real_sender_username || 'Гость без аккаунта')} · IP ${esc(m.sender_ip || '—')}</div>` : ''}</div>`).join('') || '<p style="font-size:12px;color:#a1a1aa">Сообщений пока нет</p>';
+      const vis = G.visits.slice(0, 40).map(v => `<li>${esc(v.vibe_reaction)} · ${esc(v.device_info)} <small>${esc(v.city)} ${new Date(v.visited_at).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}${isA ? ' · 👑 ' + esc(v.visitor_username || '—') + ' ' + esc(v.visitor_ip || '') : ''}</small></li>`).join('');
+      return `<div class="grid2">${C('Сводка по гостям', `<div class="tip">Переходов: <b>${G.visits.length}</b> · оценка: <b>${rt.length ? (rt.reduce((a, b) => a + b) / rt.length).toFixed(1) + '/5 (' + rt.length + ')' : '—'}</b></div>${CHIPS(vib)}<div class="tip">Города: ${esc(topN(G.visits.map(v => v.city), 4).map(x => x[0] + ' ' + x[1]).join(', ') || '—')}</div>`)}
+        ${C('Заходы по часам', BARS(hv, HR))}${C('Анонимные сообщения', msgs)}${C('Лог заходов', `<ul class="ul">${vis || '<li>Пока никого</li>'}</ul>`)}</div>`;
+    }
+    async function delMsg(id) {
+      if (!confirm('Удалить сообщение?')) return;
+      const { error } = await db.from('anonymous_messages').delete().eq('id', id);
+      if (error) return alert('Не удалось удалить: ' + error.message);
+      G.msgs = G.msgs.filter(m => String(m.id) !== String(id)); renderAll();
+    }
+
+    // ===== АДМИН-ЦЕНТР =====
+    async function tabAdmin() {
+      const b = document.getElementById('tab-body'); b.innerHTML = C('Админ-центр', 'Загрузка…');
+      const [p, v, m, a] = await Promise.all([db.from('profiles').select('*'), db.from('guest_visits').select('owner_id,city,device_info,vibe_reaction'), db.from('anonymous_messages').select('owner_id'), db.from('ig_analytics').select('owner_id,snapshot_date,stats_summary').order('snapshot_date', { ascending: false }).limit(300)]);
+      if (curTab !== 'admin') return;
+      const cnt = arr => (arr || []).reduce((o, x) => (o[x.owner_id] = (o[x.owner_id] || 0) + 1, o), {}), vc = cnt(v.data), mc = cnt(m.data), last = {};
+      (a.data || []).forEach(x => { if (!last[x.owner_id]) last[x.owner_id] = x; });
+      const rows = (p.data || []).map(u => { const s = last[u.id]?.stats_summary; return `<tr><td>@${esc(u.username)}</td><td><select class="input-field" style="width:auto;padding:2px 6px" onchange="adminRole('${esc(u.id)}',this.value)">${['user', 'admin', 'blocked'].map(r => `<option ${r === u.role ? 'selected' : ''}>${r}</option>`).join('')}</select></td><td>${esc(s?.insights?.real || s?.counts?.followers || '—')}</td><td>${last[u.id] ? new Date(last[u.id].snapshot_date).toLocaleDateString() : '—'}</td><td>${vc[u.id] || 0}</td><td>${mc[u.id] || 0}</td><td><button class="btn-light" onclick="adminOpen('${esc(u.id)}')">Открыть</button> <button class="btn-rose-light" onclick="adminWipe('${esc(u.id)}')">Очистить</button></td></tr>`; }).join('');
+      b.innerHTML = `<div class="grid2">${C('Система', `<div class="tip">Пользователей: <b>${(p.data || []).length}</b> · переходов: <b>${(v.data || []).length}</b> · анонимок: <b>${(m.data || []).length}</b></div><div class="tip">Топ городов: ${esc(topN((v.data || []).map(x => x.city), 5).map(x => x[0] + ' ' + x[1]).join(', ') || '—')}</div><div class="tip">Устройства: ${esc(topN((v.data || []).map(x => x.device_info), 3).map(x => x[0] + ' ' + x[1]).join(', ') || '—')}</div><button class="btn-dark" onclick="adminExport()">⬇ Экспорт всех данных (JSON)</button>`)}
+        ${C('Рейтинг по подписчикам', L((p.data || []).map(u => [u.username, +(last[u.id]?.stats_summary?.insights?.real || last[u.id]?.stats_summary?.counts?.followers || 0)]).sort((x, y) => y[1] - x[1]).slice(0, 10), ([u, n]) => '@' + esc(u) + `<small>${n}</small>`))}</div>
+        <div class="card" style="margin-top:20px;overflow-x:auto"><div class="h3">Пользователи</div><table class="t"><tr><th>Ник</th><th>Роль</th><th>Подписч.</th><th>Архив</th><th>Заходов</th><th>Анонимок</th><th></th></tr>${rows}</table><p style="font-size:11px;color:#a1a1aa;margin-top:8px">Роль «blocked» закрывает пользователю вход в кабинет.</p></div>`;
+    }
+    async function adminRole(id, role) {
+      const { error } = await db.from('profiles').update({ role }).eq('id', id);
+      if (error) alert('Не удалось изменить роль: ' + error.message + '\nЕсли ограничение по ролям — выполните SQL из инструкции.');
+    }
+    async function adminOpen(id) {
+      activeOwnerId = id; document.getElementById('admin-user-select').value = id;
+      const { data: p } = await db.from('profiles').select('username').eq('id', id).single();
+      curTab = 'overview'; await loadUserData(id, p?.username);
+    }
+    async function adminWipe(id) {
+      if (!confirm('Удалить переходы, анонимки и все снимки аналитики этого пользователя?')) return;
+      for (const t of ['guest_visits', 'anonymous_messages', 'ig_analytics']) {
+        const { error } = await db.from(t).delete().eq('owner_id', id);
+        if (error) return alert(`Не удалось очистить ${t}: ${error.message}`);
+      }
+      tabAdmin();
+    }
+    async function adminExport() {
+      const out = {};
+      for (const t of ['profiles', 'guest_visits', 'anonymous_messages', 'ig_analytics']) out[t] = (await db.from(t).select('*')).data || [];
+      dl('shpienka-export-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(out, null, 1));
+    }
+
+    async function handleZipUpload(e) {
+      const file = e.target.files[0]; if (!file) return;
+      const n = document.getElementById('ig-note'); n.classList.remove('hidden'); n.textContent = 'Читаю архив…';
+      try {
+        const zip = await JSZip.loadAsync(file);
+        const { data: prev } = await db.from('ig_analytics').select('followers_list').eq('owner_id', activeOwnerId).order('snapshot_date', { ascending: false }).limit(1);
+        const summary = await parseArchive(zip, prev?.[0]?.followers_list || [], document.getElementById('dash-username').textContent.slice(1));
+        if (!summary.counts.followers && !summary.counts.following) throw new Error('В архиве не найдены файлы подписчиков. Нужен экспорт в формате JSON.');
+        const fl = summary.fl; delete summary.fl;
+        const { error } = await db.from('ig_analytics').insert({ owner_id: activeOwnerId, followers_list: fl, stats_summary: summary });
+        if (error) throw new Error('Не удалось сохранить: ' + error.message);
+        e.target.value = ''; await loadUserData(activeOwnerId, document.getElementById('dash-username').textContent.slice(1));
+      } catch (err) { console.error(err); n.textContent = 'Ошибка: ' + err.message; }
+    }
+
+
+
+    // ===== СТАРТОВАЯ =====
+    function showHome() {
+      ['login-view', 'dashboard-view', 'request-view', 'guest-view', 'landing-view'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      document.getElementById(new URLSearchParams(location.search).get('u') ? 'guest-view' : 'landing-view').classList.remove('hidden');
+    }
+    async function openUser(e) {
+      e.preventDefault();
+      const u = document.getElementById('open-user').value.trim().replace(/^@/, '').toLowerCase(), err = document.getElementById('landing-err');
+      if (!u) return;
+      const { data } = await db.from('profiles').select('id').eq('username', u).maybeSingle();
+      if (!data) { err.textContent = 'Такого ника нет на сайте. Проверь написание или попроси человека подать заявку на регистрацию.'; err.classList.remove('hidden'); return; }
+      location.href = location.pathname + '?u=' + encodeURIComponent(u);
+    }
+
+    // ===== ИТОГИ ГОДА =====
+    const MON = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+    function setWrYear(y) { wrYear = y; renderTab(); }
+    function tabWrapped() {
+      const W = S.wrapped;
+      if (!W || !Object.keys(W).length) return C('Итоги года', '<p style="font-size:13px;color:#71717a">Загрузите ZIP заново: итоги появятся после обновления архива.</p>');
+      const ys = Object.keys(W).sort(); if (!W[wrYear]) wrYear = ys[ys.length - 1];
+      const w = W[wrYear], pk = a => a.indexOf(Math.max(...a)), ph = pk(w.hours), pm = pk(w.months);
+      const type = ph >= 5 && ph < 12 ? 'Жаворонок 🌅' : ph >= 12 && ph < 18 ? 'Дневной сёрфер ☀️' : ph >= 18 && ph < 23 ? 'Вечерний скроллер 🌆' : 'Ночная сова 🦉';
+      const big = [['Лайков', w.likes], ['Комментариев', w.comments], ['Постов', w.posts], ['Историй', w.stories], ['Новых подписчиков', w.followers], ['Сообщений отправлено', w.sent]];
+      const text = `Мой ${wrYear} в Instagram: ${w.likes} лайков, ${w.comments} комментариев, ${w.posts} постов, ${w.stories} историй, +${w.followers} подписчиков. Я — ${type}. Самый активный месяц: ${MON[pm]}.`;
+      const li = ([u, n]) => U(u) + `<small>${n}</small>`;
+      return `<div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap">${ys.map(y => `<button class="${y === wrYear ? 'btn-dark' : 'btn-light'}" style="padding:6px 12px;font-size:12px" onclick="setWrYear('${y}')">${y}</button>`).join('')}</div>
+      <div class="grid2"><div class="card" style="grid-column:1/-1;background:#18181b;color:#fff"><div style="font-size:12px;color:#a1a1aa">Ваш год</div><div style="font-size:44px;font-weight:700;letter-spacing:-.03em">${esc(wrYear)}</div><div style="font-size:13px;color:#d4d4d8;margin-top:4px">${type} · пик активности в ${ph}:00 · главный месяц — ${MON[pm]}</div>
+        <div class="grid4" style="margin-top:16px">${big.map(([t, v]) => `<div style="background:#27272a;border-radius:12px;padding:12px"><small style="color:#a1a1aa;font-size:11px">${t}</small><b style="display:block;font-size:22px">${v}</b></div>`).join('')}</div>
+        <button class="btn-light" style="margin-top:16px" onclick="navigator.clipboard.writeText(${esc(JSON.stringify(text))})">Скопировать итоги</button></div>
+        ${C('Кого вы лайкали чаще всего', L(w.topLiked, li))}${C('Кому писали комментарии', L(w.topCommented, li))}
+        ${C('Лайки по месяцам', BARS(w.months, MON) + `<div class="lbl"><span>янв</span><span>дек</span></div>`)}${C('Лайки по часам', BARS(w.hours, HR))}
+        ${C('Ваши слова года', CHIPS(w.words))}${C('Ваши эмодзи года', CHIPS(w.emoji))}</div>`;
+    }
+
+    // ===== ИГРЫ И ПОДМИГИВАНИЯ =====
+    const GAMES = { reaction: ['⚡ Реакция', '3 попытки, среднее время, меньше — лучше', 'мс'], clicker: ['👆 Кликер', 'клики за 10 секунд, больше — лучше', 'клик.'] };
+    const outcome = (c, me) => { if (c.status !== 'done') return null; const a = c.from_score, b = c.to_score; if (a === b) return 'draw'; const fw = c.game === 'reaction' ? a < b : a > b; return fw === (c.from_id === me) ? 'win' : 'lose'; };
+    async function loadPlay() {
+      const me = currentUser.id, f = `from_id.eq.${me},to_id.eq.${me}`;
+      const [p, w, c] = await Promise.all([db.rpc('list_players'), db.from('winks').select('*').or(f).order('created_at', { ascending: false }).limit(50), db.from('challenges').select('*').or(f).order('created_at', { ascending: false }).limit(50)]);
+      const err = p.error || w.error || c.error; if (err) return err.message;
+      PL = (p.data || []).filter(x => x.id !== me); PLN = Object.fromEntries((p.data || []).map(x => [x.id, x.username])); MYW = w.data || []; MYC = c.data || [];
+      playBadge = MYC.filter(x => x.to_id === me && x.status === 'pending').length + MYW.filter(x => x.to_id === me && !x.seen).length; buildTabs(); return '';
+    }
+    async function tabPlay() {
+      const b = document.getElementById('tab-body'); b.innerHTML = C('Игры', 'Загрузка…');
+      const err = await loadPlay(); if (curTab !== 'play') return;
+      if (err) { b.innerHTML = C('Игры', `<div class="note">${esc(err)}<br>Если таблиц ещё нет, выполните SQL из файла supabase_games.sql.</div>`); return; }
+      const me = currentUser.id, nm = id => '@' + esc(PLN[id] || '???'), dt = x => new Date(x).toLocaleDateString('ru-RU');
+      const inW = MYW.filter(w => w.to_id === me), inC = MYC.filter(c => c.to_id === me && c.status === 'pending'), hist = MYC.filter(c => c.status !== 'pending' || c.from_id === me).slice(0, 20);
+      const sc = { win: 0, lose: 0, draw: 0 }; MYC.forEach(c => { const o = outcome(c, me); if (o) sc[o]++; });
+      const lab = { win: '🏆 победа', lose: 'поражение', draw: 'ничья' };
+      const today = new Date().toISOString().slice(0, 10), dg = Math.floor(Date.now() / 864e5) % 2 ? 'reaction' : 'clicker';
+      const [dbd, dbl, dsc] = await Promise.all([db.rpc('daily_board', { p_day: today }), db.rpc('duel_board'), db.from('game_scores').select('day').eq('kind', 'daily').order('day', { ascending: false }).limit(90)]);
+      if (curTab !== 'play') return;
+      const days = new Set((dsc.data || []).map(r => r.day)); let streak = 0; const d0 = new Date(today + 'T00:00:00Z'); if (!days.has(today)) d0.setUTCDate(d0.getUTCDate() - 1);
+      while (days.has(d0.toISOString().slice(0, 10))) { streak++; d0.setUTCDate(d0.getUTCDate() - 1); }
+      const sqlNote = '<div class="note">Для рейтингов выполните supabase_duels.sql</div>';
+      const duelCard = C('⚔️ Живая дуэль (2–3 игрока)', `<div style="display:flex;flex-wrap:wrap;gap:6px">${Object.keys(DUELS).map(g => `<button class="btn-dark" onclick="createDuel('${g}')">${DUELS[g][0]}</button>`).join('')}</div><div style="display:flex;gap:6px;margin-top:10px"><input id="duel-code" class="input-field" maxlength="5" placeholder="Код комнаты" style="text-transform:uppercase"><button class="btn-light" onclick="joinDuel(document.getElementById('duel-code').value)">Войти</button></div><div class="h3" style="margin:14px 0 6px">Сейчас онлайн</div><div id="online-list"></div><p style="font-size:11px;color:#a1a1aa;margin-top:10px">Создайте комнату, позовите друзей из лобби или отправьте им код. Играть можно, пока все на сайте.</p>`);
+      const dailyCard = C(`🔥 Игра дня: ${GAMES[dg][0]}`, `<div class="tip">Серия: <b>${streak}</b> дн. подряд${days.has(today) ? ' · сегодня уже сыграно' : ''}</div><button class="btn-dark" style="margin:8px 0" onclick="playDaily('${dg}')">Сыграть</button>${dbd.error ? sqlNote : L(dbd.data, r => `@${esc(r.username)}<small>${r.score} ${GAMES[r.game][2]}</small>`)}`);
+      const boardCard = C('🏆 Топ дуэлянтов', dbl.error ? sqlNote : L(dbl.data, r => `@${esc(r.username)}<small>${r.wins} побед</small>`));
+      b.innerHTML = `<div class="grid2">${duelCard}${dailyCard}${boardCard}${C('Вызвать или подмигнуть', PL.length ? `<select id="pl-opp" class="input-field" style="margin-bottom:10px">${PL.map(p => `<option value="${esc(p.id)}">@${esc(p.username)}</option>`).join('')}</select><div style="display:flex;flex-wrap:wrap;gap:6px"><button class="btn-rose-light" onclick="wink(document.getElementById('pl-opp').value)">😉 Подмигнуть</button>${Object.keys(GAMES).map(g => `<button class="btn-dark" onclick="startChallenge('${g}')">${GAMES[g][0]}</button>`).join('')}</div><p style="font-size:11px;color:#a1a1aa;margin-top:10px">Сначала играете вы, соперник проходит ту же игру, когда зайдёт. ${Object.keys(GAMES).map(g => GAMES[g][0] + ': ' + GAMES[g][1]).join('. ')}.</p>` : '<p style="font-size:12px;color:#71717a">Пока нет других игроков.</p>')}
+        ${C('Вас вызвали на игру', L(inC, c => `<span>${nm(c.from_id)} · ${GAMES[c.game][0]} <small>${c.from_score} ${GAMES[c.game][2]}</small></span><span><button class="btn-dark" style="padding:4px 10px;font-size:11px" onclick="acceptChallenge('${esc(c.id)}')">Принять</button> <button class="btn-light" style="padding:4px 10px;font-size:11px" onclick="declineChallenge('${esc(c.id)}')">✕</button></span>`))}
+        ${C('Вам подмигнули', L(inW.slice(0, 15), w => `<span>${w.seen ? '' : '🆕 '}${nm(w.from_id)} <small>${dt(w.created_at)}</small></span><button class="btn-light" style="padding:4px 10px;font-size:11px" onclick="wink('${esc(w.from_id)}')">😉 в ответ</button>`))}
+        ${C(`Ваши игры: ${sc.win} побед · ${sc.lose} поражений · ${sc.draw} ничьих`, L(hist, c => { const o = outcome(c, me), mine = c.from_id === me; return `<span>${GAMES[c.game][0]} · ${mine ? 'вы → ' + nm(c.to_id) : nm(c.from_id) + ' → вы'}</span><small>${c.status === 'done' ? c.from_score + ' : ' + c.to_score + ' ' + GAMES[c.game][2] + ' · ' + lab[o] : c.status === 'declined' ? 'отклонён' : 'ждёт ответа'}</small>${c.status === 'done' ? `<button class="btn-light" style="padding:2px 8px;font-size:11px" onclick="rematch('${esc(c.id)}')">↻ реванш</button>` : ''}`; }))}</div>`;
+      renderOnline();
+      if (inW.some(w => !w.seen)) { await db.from('winks').update({ seen: true }).eq('to_id', me).eq('seen', false); loadPlay(); }
+    }
+    async function wink(toId) {
+      if (!toId) return;
+      const { error } = await db.from('winks').insert({ to_id: toId });
+      if (error) return alert(error.message);
+      alert('Подмигнули 😉'); tabPlay();
+    }
+    function startChallenge(game) {
+      const to = document.getElementById('pl-opp')?.value; if (!to) return;
+      runGame(game, async score => { const { error } = await db.from('challenges').insert({ game, to_id: to, from_score: score }); if (error) throw error; tabPlay(); });
+    }
+    function acceptChallenge(id) {
+      const c = MYC.find(x => x.id === id); if (!c) return;
+      runGame(c.game, async score => { const { error } = await db.from('challenges').update({ to_score: score, status: 'done', finished_at: new Date().toISOString() }).eq('id', id); if (error) throw error; tabPlay(); });
+    }
+    async function declineChallenge(id) {
+      const { error } = await db.from('challenges').update({ status: 'declined', finished_at: new Date().toISOString() }).eq('id', id);
+      if (error) return alert(error.message); tabPlay();
+    }
+    function runGame(game, cb) {
+      const ov = document.createElement('div'), box = document.createElement('div'), x = document.createElement('button'); let timer = 0, iv = 0;
+      ov.style.cssText = 'position:fixed;inset:0;z-index:100;background:#18181b;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;user-select:none;touch-action:manipulation';
+      x.textContent = '✕'; x.style.cssText = 'position:absolute;top:16px;right:16px;background:none;border:none;color:#fff;font-size:22px;cursor:pointer';
+      x.onclick = e => { e.stopPropagation(); clearTimeout(timer); clearInterval(iv); ov.remove(); };
+      ov.append(x, box); document.body.appendChild(ov);
+      const set = (bg, html) => { ov.style.background = bg; box.innerHTML = html; }, big = t => `<div style="font-size:30px;font-weight:700">${t}</div>`, sub = t => `<div style="font-size:13px;color:#d4d4d8;margin-top:8px">${t}</div>`;
+      const end = async score => { ov.onclick = null; set('#18181b', big(score + ' ' + GAMES[game][2]) + sub('Сохраняю результат…')); try { await cb(score); } catch (e) { alert(e.message || e); } ov.remove(); };
+      if (game === 'reaction') {
+        const times = []; let t0 = 0, st = 'idle';
+        set('#18181b', big('⚡ Реакция') + sub('Как только экран станет зелёным — жми. Нажми, чтобы начать.'));
+        ov.onclick = () => {
+          if (st === 'idle') { st = 'wait'; set('#be123c', big('Жди зелёного…') + sub(`Попытка ${times.length + 1} из 3`)); timer = setTimeout(() => { st = 'go'; t0 = performance.now(); set('#059669', big('ЖМИ!')); }, 1500 + Math.random() * 2500); }
+          else if (st === 'wait') { clearTimeout(timer); st = 'idle'; set('#18181b', big('Слишком рано!') + sub('Нажми, чтобы повторить попытку')); }
+          else { times.push(Math.round(performance.now() - t0)); st = 'idle'; if (times.length === 3) end(Math.round(times.reduce((a, c) => a + c) / 3)); else set('#18181b', big(times[times.length - 1] + ' мс') + sub('Нажми для следующей попытки')); }
+        };
+      } else {
+        let n = 0, left = 10, started = false;
+        set('#18181b', big('👆 Кликер') + sub('Жми по экрану как можно быстрее. Таймер на 10 секунд стартует с первого клика.'));
+        ov.onclick = () => {
+          if (!started) { started = true; iv = setInterval(() => { left--; const t = box.querySelector('#gt'); if (t) t.textContent = left; if (left <= 0) { clearInterval(iv); end(n); } }, 1000); }
+          n++; set('#db2777', `<div style="font-size:72px;font-weight:700">${n}</div><div style="font-size:14px">Осталось <b id="gt">${left}</b> с</div>`);
+        };
+      }
+    }
+
+
+    // ===== ЖИВЫЕ ДУЭЛИ (Supabase Realtime) =====
+    const DUELS = { reaction: ['⚡ Реакция', '3 раунда, быстрейший в раунде получает очко'], clicker: ['👆 Гонка кликов', '10 секунд, побеждает тот, кто кликнул больше'] };
+    const OVCSS = 'position:fixed;inset:0;z-index:100;background:#18181b;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;user-select:none;touch-action:manipulation;overflow-y:auto';
+    let lobby = null, ONLINE = {}, D = null;
+    const myName = () => currentProfile?.username || 'игрок';
+    const dset = (bg, html) => { if (D) { D.ov.style.background = bg; D.box.innerHTML = html; } };
+    const dbig = t => `<div style="font-size:30px;font-weight:700">${t}</div>`, dsub = t => `<div style="font-size:13px;color:#d4d4d8;margin-top:8px">${t}</div>`;
+    const dsend = p => D && D.ch.send({ type: 'broadcast', event: 'msg', payload: p });
+    const nmOf = id => esc((D && (D.names[id] || D.players[id])) || '?');
+    function joinLobby() {
+      if (lobby || !currentUser) return;
+      lobby = db.channel('lobby', { config: { presence: { key: currentUser.id } } });
+      lobby.on('presence', { event: 'sync' }, () => { ONLINE = {}; Object.entries(lobby.presenceState()).forEach(([id, m]) => { ONLINE[id] = m[0]?.name || '?'; }); renderOnline(); if (D && D.state === 'lobby') drawDuel(); })
+        .on('broadcast', { event: 'invite' }, ({ payload }) => { if (payload.to === currentUser.id) showInvite(payload); })
+        .subscribe(s => { if (s === 'SUBSCRIBED') lobby.track({ name: myName() }); });
+    }
+    function renderOnline() {
+      const el = document.getElementById('online-list'); if (!el) return;
+      const ids = Object.keys(ONLINE).filter(id => id !== currentUser.id);
+      el.innerHTML = ids.length ? ids.map(id => `<span class="chip" style="cursor:default">🟢 @${esc(ONLINE[id])}</span>`).join('') : '<span style="font-size:12px;color:#a1a1aa">Больше никого онлайн</span>';
+    }
+    function showInvite(p) {
+      if (!/^[A-Z0-9]{5}$/.test(p.room || '')) return;
+      const t = document.createElement('div');
+      t.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:120;background:#18181b;color:#fff;border-radius:14px;padding:12px 16px;font-size:13px;display:flex;gap:10px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.25)';
+      t.innerHTML = `<span>@${esc(p.from)} зовёт на дуэль: ${esc(DUELS[p.game]?.[0] || '')}</span><button class="btn-rose-light" style="padding:4px 10px">Принять</button><button class="btn-light" style="padding:4px 10px">✕</button>`;
+      const [ok, no] = t.querySelectorAll('button'); ok.onclick = () => { t.remove(); joinDuel(p.room); }; no.onclick = () => t.remove();
+      document.body.appendChild(t); setTimeout(() => t.remove(), 40000);
+    }
+    function createDuel(game) { joinDuel(Array.from(crypto.getRandomValues(new Uint8Array(5)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join(''), game); }
+    function joinDuel(code, game) {
+      code = String(code || '').trim().toUpperCase();
+      if (!/^[A-Z0-9]{5}$/.test(code)) return alert('Код комнаты состоит из 5 символов');
+      if (D) leaveDuel();
+      const me = currentUser.id, host = !!game, ov = document.createElement('div'), box = document.createElement('div'), x = document.createElement('button');
+      ov.style.cssText = OVCSS; x.textContent = '✕'; x.style.cssText = 'position:absolute;top:16px;right:16px;background:none;border:none;color:#fff;font-size:22px;cursor:pointer';
+      x.onclick = e => { e.stopPropagation(); leaveDuel(); };
+      ov.append(x, box); document.body.appendChild(ov);
+      D = { code, game: game || null, host, me, ov, box, players: {}, names: {}, state: 'lobby', gen: 0, timers: [], hostSeen: host };
+      const ch = D.ch = db.channel('duel:' + code, { config: { presence: { key: me }, broadcast: { self: true } } });
+      ch.on('presence', { event: 'sync' }, () => {
+        if (!D || D.ch !== ch) return;
+        D.players = {}; D.hostSeen = false;
+        Object.entries(ch.presenceState()).forEach(([id, m]) => { D.players[id] = m[0]?.name || '?'; if (m[0]?.host) { D.hostSeen = true; D.game = m[0].game; } });
+        if (!host && Object.keys(D.players).length > 3) { alert('В комнате уже 3 игрока'); return leaveDuel(); }
+        if (D.state !== 'lobby' && !D.hostSeen) { alert('Хозяин вышел из комнаты'); return leaveDuel(); }
+        if (D.state === 'lobby') drawDuel();
+      }).on('broadcast', { event: 'msg' }, ({ payload }) => duelMsg(payload))
+        .subscribe(async s => { if (s === 'SUBSCRIBED') { await ch.track({ name: myName(), host, game: D?.game }); drawDuel(); } });
+      if (!host) D.timers.push(setTimeout(() => { if (D && D.ch === ch && !D.hostSeen && D.state === 'lobby') { alert('Комната не найдена или хозяин уже вышел'); leaveDuel(); } }, 3000));
+    }
+    function leaveDuel() {
+      if (!D) return;
+      D.timers.forEach(clearTimeout); clearInterval(D.iv);
+      try { db.removeChannel(D.ch); } catch (_) {}
+      D.ov.remove(); D = null; if (curTab === 'play') tabPlay();
+    }
+    function drawDuel() {
+      if (!D) return;
+      const ids = Object.keys(D.players), g = DUELS[D.game] || ['…', ''], inv = Object.entries(ONLINE).filter(([id]) => id !== D.me && !D.players[id]);
+      D.ov.onclick = null;
+      dset('#18181b', `<div style="font-size:12px;color:#a1a1aa">Комната</div><div style="font-size:44px;font-weight:700;letter-spacing:.15em">${D.code}</div><div style="font-size:15px;margin-top:4px">${g[0]}</div>${dsub(g[1])}
+        <div style="margin:16px 0">${ids.map(id => `<span class="chip" style="cursor:default">${id === D.me ? '⭐ ' : ''}@${esc(D.players[id])}</span>`).join('')}</div>
+        ${D.host ? (ids.length >= 2 ? '<button class="btn-rose-light" style="padding:12px 28px;font-size:15px" onclick="duelStart()">Старт</button>' : dsub('Нужен ещё хотя бы один игрок (до 3)')) : dsub('Ждём, пока хозяин начнёт игру')}
+        ${D.host && inv.length ? `<div style="margin-top:18px;font-size:12px;color:#a1a1aa">Позвать тех, кто онлайн:</div>${inv.map(([id, n]) => `<button class="btn-light" style="margin:4px 4px 0 0;padding:4px 10px;font-size:12px" onclick="duelInvite('${esc(id)}')">@${esc(n)}</button>`).join('')}` : ''}
+        ${dsub('Код можно отправить другу: он введёт его во вкладке «Играть»')}`);
+    }
+    function duelInvite(id) { lobby?.send({ type: 'broadcast', event: 'invite', payload: { to: id, room: D.code, game: D.game, from: myName() } }); alert('Приглашение отправлено'); }
+    function duelStart() {
+      if (!D?.host || Object.keys(D.players).length < 2) return;
+      dsend({ t: 'start', game: D.game, ids: Object.keys(D.players), names: D.players, gen: Date.now() });
+    }
+    function duelMsg(p) {
+      if (!D) return;
+      if (p.t === 'start') {
+        if (!p.ids.includes(D.me)) return dset('#18181b', dbig('Игра уже идёт') + dsub('Дождись следующей'));
+        D.timers.forEach(clearTimeout); clearInterval(D.iv); D.timers = [];
+        Object.assign(D, { state: 'play', gen: p.gen, game: p.game, ids: p.ids, names: p.names, round: 0, res: {}, closed: {}, wins: {}, tot: {}, prog: {}, fin: {}, over: false, left: null, n: 0, mydone: false });
+        if (D.game === 'clicker') clickRace(); else { D.ov.onclick = null; dset('#18181b', dbig('Приготовься…')); if (D.host) hostRound(1); }
+      } else if (D.state === 'play' && p.gen === D.gen) {
+        if (p.t === 'round') playRound(p); else if (p.t === 'res') gotRes(p); else if (p.t === 'fin') gotFin(p);
+        else if (p.t === 'prog') { D.prog[p.id] = p.n; drawRace(); }
+      }
+    }
+    function hostRound(n) {
+      const gen = D.gen, delay = 1500 + Math.random() * 3000;
+      dsend({ t: 'round', n, delay, gen });
+      D.timers.push(setTimeout(() => { if (!D || D.gen !== gen || D.closed[n]) return; D.ids.forEach(id => { if (!(D.res[n] || {})[id]) dsend({ t: 'res', n, id, ms: 9999, gen }); }); }, delay + 6000));
+    }
+    function playRound(p) {
+      D.round = p.n; D.rst = 'wait'; clearTimeout(D.tm);
+      dset('#be123c', dbig('Жди зелёного…') + dsub(`Раунд ${p.n} из 3`));
+      D.tm = setTimeout(() => { D.rst = 'go'; D.t0 = performance.now(); dset('#059669', dbig('ЖМИ!')); }, p.delay); D.timers.push(D.tm);
+      D.ov.onclick = () => {
+        if (D.rst === 'wait') { clearTimeout(D.tm); D.rst = 'done'; dsend({ t: 'res', n: p.n, id: D.me, ms: 9999, gen: D.gen }); dset('#18181b', dbig('Фальстарт!') + dsub('Ждём остальных…')); }
+        else if (D.rst === 'go') { const ms = Math.round(performance.now() - D.t0); D.rst = 'done'; dsend({ t: 'res', n: p.n, id: D.me, ms, gen: D.gen }); dset('#18181b', dbig(ms + ' мс') + dsub('Ждём остальных…')); }
+      };
+    }
+    function gotRes(p) {
+      const r = D.res[p.n] ??= {}; if (r[p.id] == null) r[p.id] = p.ms;
+      if (D.closed[p.n] || Object.keys(r).length < D.ids.length) return;
+      D.closed[p.n] = true; D.ov.onclick = null;
+      const ok = D.ids.filter(id => r[id] < 9999).sort((a, b) => r[a] - r[b]);
+      if (ok.length) D.wins[ok[0]] = (D.wins[ok[0]] || 0) + 1;
+      D.ids.forEach(id => { D.tot[id] = (D.tot[id] || 0) + Math.min(r[id], 2000); });
+      const rows = [...D.ids].sort((a, b) => r[a] - r[b]).map(id => `<div class="tip" style="border-color:#3f3f46">${id === D.me ? '⭐ ' : ''}@${nmOf(id)} <b>${r[id] >= 9999 ? 'фальстарт' : r[id] + ' мс'}</b> · очков: ${D.wins[id] || 0}</div>`).join('');
+      dset('#18181b', dbig('Раунд ' + p.n) + `<div style="margin-top:12px;min-width:240px;text-align:left">${rows}</div>`);
+      const gen = D.gen;
+      if (p.n >= 3) D.timers.push(setTimeout(() => { if (D && D.gen === gen) finishReaction(); }, 2500));
+      else if (D.host) D.timers.push(setTimeout(() => { if (D && D.gen === gen) hostRound(p.n + 1); }, 2500));
+    }
+    function finishReaction() {
+      const w = id => D.wins[id] || 0, rank = [...D.ids].sort((a, b) => w(b) - w(a) || D.tot[a] - D.tot[b]);
+      showFinal(rank.map(id => [id, `${w(id)} очк. · сумма ${D.tot[id]} мс`]), w(rank[0]) === w(rank[1]) && D.tot[rank[0]] === D.tot[rank[1]]);
+    }
+    function clickRace() {
+      const gen = D.gen; let c = 3; D.ov.onclick = null; D.lp = 0;
+      const tick = () => {
+        if (!D || D.gen !== gen) return;
+        if (c > 0) { dset('#18181b', dbig(c) + dsub('Жми по экрану как можно быстрее!')); c--; D.timers.push(setTimeout(tick, 1000)); return; }
+        D.left = 10; drawRace();
+        D.ov.onclick = () => { D.n++; D.prog[D.me] = D.n; if (Date.now() - D.lp > 120) { D.lp = Date.now(); dsend({ t: 'prog', id: D.me, n: D.n, gen }); } drawRace(); };
+        D.iv = setInterval(() => {
+          if (!D || D.gen !== gen) return;
+          D.left--;
+          if (D.left <= 0) { clearInterval(D.iv); D.ov.onclick = null; D.mydone = true; dsend({ t: 'fin', id: D.me, n: D.n, gen }); dset('#18181b', dbig(D.n + ' кликов') + dsub('Ждём остальных…')); } else drawRace();
+        }, 1000);
+      };
+      tick();
+      if (D.host) D.timers.push(setTimeout(() => { if (!D || D.gen !== gen || D.over) return; D.ids.forEach(id => { if (D.fin[id] == null) dsend({ t: 'fin', id, n: D.prog[id] || 0, gen }); }); }, 18000));
+    }
+    function drawRace() {
+      if (!D || D.game !== 'clicker' || D.state !== 'play' || D.left == null || D.mydone) return;
+      const max = Math.max(1, ...D.ids.map(id => D.prog[id] || 0));
+      dset('#db2777', `<div style="font-size:72px;font-weight:700">${D.n}</div><div style="font-size:14px">Осталось <b>${D.left}</b> с</div><div style="margin-top:16px;min-width:240px;text-align:left">${D.ids.map(id => `<div style="font-size:12px;margin-top:6px">${id === D.me ? '⭐ ' : ''}@${nmOf(id)} · ${D.prog[id] || 0}<div style="height:6px;border-radius:3px;background:#fff;width:${Math.round((D.prog[id] || 0) / max * 100)}%"></div></div>`).join('')}</div>`);
+    }
+    function gotFin(p) {
+      if (D.fin[p.id] == null) { D.fin[p.id] = p.n; D.prog[p.id] = p.n; }
+      if (D.over || Object.keys(D.fin).length < D.ids.length) return;
+      const rank = [...D.ids].sort((a, b) => D.fin[b] - D.fin[a]);
+      showFinal(rank.map(id => [id, D.fin[id] + ' кликов']), D.fin[rank[0]] === D.fin[rank[1]]);
+    }
+    function showFinal(rank, tie) {
+      D.over = true; D.state = 'over'; D.ov.onclick = null; clearInterval(D.iv);
+      const medals = ['🥇', '🥈', '🥉'], win = rank[0][0];
+      if (!tie && win === D.me) db.from('game_scores').insert({ kind: 'duel_win', game: D.game, score: 1 }).then(() => {});
+      dset('#18181b', dbig(tie ? 'Ничья!' : win === D.me ? '🏆 Ты победил!' : 'Победил @' + nmOf(win)) + `<div style="margin:14px 0;min-width:240px;text-align:left">${rank.map(([id, t], i) => `<div class="tip" style="border-color:#3f3f46">${medals[i]} ${id === D.me ? '⭐ ' : ''}@${nmOf(id)} <small style="color:#a1a1aa;margin-left:6px">${t}</small></div>`).join('')}</div>`
+        + (D.host ? '<button class="btn-rose-light" style="padding:10px 24px" onclick="duelStart()">Реванш</button> ' : dsub('Хозяин может запустить реванш')) + ' <button class="btn-light" style="padding:10px 24px" onclick="leaveDuel()">Выйти</button>');
+    }
+    function playDaily(game) {
+      runGame(game, async score => { const { error } = await db.from('game_scores').insert({ kind: 'daily', game, score }); if (error) throw error; tabPlay(); });
+    }
+    function rematch(id) {
+      const c = MYC.find(x => x.id === id); if (!c) return;
+      const opp = c.from_id === currentUser.id ? c.to_id : c.from_id;
+      runGame(c.game, async score => { const { error } = await db.from('challenges').insert({ game: c.game, to_id: opp, from_score: score }); if (error) throw error; tabPlay(); });
+    }
+
+    // ===== ЗАЯВКИ НА РЕГИСТРАЦИЮ =====
+    const RST = { pending: ['На рассмотрении', '#b45309', '#fffbeb'], approved: ['Одобрена', '#047857', '#ecfdf5'], rejected: ['Отклонена', '#be123c', '#fff1f2'] };
+    function showRequest() {
+      ['guest-view', 'login-view', 'dashboard-view', 'landing-view'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      document.getElementById('request-view').classList.remove('hidden');
+      try { document.getElementById('rq-code').value = localStorage.getItem('rq_code') || ''; } catch (_) {}
+    }
+    function closeRequest() {
+      showHome();
+    }
+    async function sendRequest(e) {
+      e.preventDefault();
+      const st = document.getElementById('rq-status'), show = (t, ok) => { st.textContent = t; st.style.color = ok ? '#059669' : '#e11d48'; st.classList.remove('hidden'); };
+      if (document.getElementById('rq-site').value) return;
+      let last = 0; try { last = +localStorage.getItem('rq_last') || 0; } catch (_) {}
+      if (Date.now() - last < 60000) return show('Подожди минуту перед повторной отправкой', false);
+      const email = document.getElementById('rq-email').value.trim().toLowerCase(), username = document.getElementById('rq-username').value.trim().replace(/^@/, '').toLowerCase();
+      const contact = document.getElementById('rq-contact').value.trim(), message = document.getElementById('rq-message').value.trim();
+      if (!/^[a-z0-9._]{2,30}$/.test(username)) return show('Ник: 2–30 символов, латиница, цифры, точка и подчёркивание', false);
+      const { data: taken } = await db.from('profiles').select('id').eq('username', username).maybeSingle();
+      if (taken) return show('Такой ник уже занят, выбери другой', false);
+      const code = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, '0')).join('');
+      const { error } = await db.from('signup_requests').insert({ code, email, desired_username: username, contact: contact || null, message: message || null });
+      if (error) return show('Не удалось отправить: ' + error.message, false);
+      try { localStorage.setItem('rq_last', String(Date.now())); localStorage.setItem('rq_code', code); } catch (_) {}
+      e.target.reset(); document.getElementById('rq-code').value = code;
+      show('Заявка отправлена! Твой код: ' + code + '. Сохрани его: по нему можно узнать ответ.', true);
+    }
+    async function checkRequest() {
+      const code = document.getElementById('rq-code').value.trim().toLowerCase(), out = document.getElementById('rq-result');
+      if (!code) return;
+      const { data, error } = await db.rpc('check_signup_request', { p_code: code }), r = data?.[0];
+      out.innerHTML = error ? esc(error.message) : !r ? 'Заявка с таким кодом не найдена' : `<b>${esc(RST[r.status]?.[0] || r.status)}</b>${r.admin_reply ? `<div class="tip">${esc(r.admin_reply)}</div>` : '<div class="tip" style="color:#a1a1aa">Ответа пока нет</div>'}`;
+    }
+    async function refreshReqCount() {
+      const { count } = await db.from('signup_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending');
+      reqPending = count || 0; buildTabs();
+    }
+    async function tabRequests() {
+      const b = document.getElementById('tab-body'); b.innerHTML = C('Заявки', 'Загрузка…');
+      const { data, error } = await db.from('signup_requests').select('*').order('created_at', { ascending: false }).limit(100);
+      if (curTab !== 'requests') return;
+      if (error) { b.innerHTML = C('Заявки', `<div class="note">${esc(error.message)}<br>Если таблицы ещё нет, выполните SQL из файла supabase_signup_requests.sql.</div>`); return; }
+      REQ = data || []; reqPending = REQ.filter(r => r.status === 'pending').length; buildTabs();
+      b.innerHTML = REQ.map(r => { const st = RST[r.status] || [r.status, '#52525b', '#f4f4f5'], id = esc(r.id); return `<div class="card" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px"><b>@${esc(r.desired_username)}</b><span style="padding:2px 10px;border-radius:99px;font-size:11px;background:${st[2]};color:${st[1]}">${esc(st[0])}</span></div>
+        <div class="tip">${esc(r.email)}${r.contact ? ' · ' + esc(r.contact) : ''} <small style="color:#a1a1aa">${new Date(r.created_at).toLocaleString()}</small></div>${r.message ? `<div class="tip" style="color:#52525b">${esc(r.message)}</div>` : ''}
+        <textarea id="rr-${id}" rows="2" maxlength="1000" class="input-field" style="margin:10px 0;resize:vertical" placeholder="Ответ заявителю">${esc(r.admin_reply || '')}</textarea>
+        <div style="display:flex;flex-wrap:wrap;gap:6px"><button class="btn-light" onclick="reqSave('${id}','keep')">Отправить ответ</button><button class="btn-dark" onclick="reqApprove('${id}')">Одобрить и создать</button><button class="btn-rose-light" onclick="reqSave('${id}','rejected')">Отклонить</button><button class="btn-light" onclick="reqDel('${id}')">Удалить</button></div></div>`; }).join('') || C('Заявки', '<p style="font-size:12px;color:#a1a1aa">Заявок пока нет</p>');
+    }
+    async function reqSave(id, status) {
+      const r = REQ.find(x => x.id === id); if (!r) return;
+      const reply = document.getElementById('rr-' + id).value.trim();
+      const { error } = await db.from('signup_requests').update({ status: status === 'keep' ? r.status : status, admin_reply: reply || null, replied_at: new Date().toISOString() }).eq('id', id);
+      if (error) return alert('Не удалось сохранить: ' + error.message);
+      tabRequests();
+    }
+    async function reqDel(id) {
+      if (!confirm('Удалить заявку?')) return;
+      const { error } = await db.from('signup_requests').delete().eq('id', id);
+      if (error) return alert('Не удалось удалить: ' + error.message);
+      tabRequests();
+    }
+    function reqApprove(id) {
+      const r = REQ.find(x => x.id === id); if (!r) return;
+      pendingApproveId = id;
+      document.getElementById('new-user-email').value = r.email; document.getElementById('new-user-username').value = r.desired_username;
+      toggleCreateUserModal(true);
+    }
+    async function finishApprove() {
+      if (!pendingApproveId) return;
+      const id = pendingApproveId; pendingApproveId = null;
+      const reply = document.getElementById('rr-' + id)?.value.trim() || 'Заявка одобрена! Аккаунт создан, данные для входа пришлю тебе лично.';
+      await db.from('signup_requests').update({ status: 'approved', admin_reply: reply, replied_at: new Date().toISOString() }).eq('id', id);
+      if (curTab === 'requests') tabRequests(); else refreshReqCount();
+    }
+
+    // ===== ГОСТЬ: доп. функции =====
+    const TPL = ['Ты очень классная 💖', 'Давно хотел(а) написать…', 'Расскажи о себе 😏', 'Мне нравятся твои сторис', 'У меня есть секрет…'];
+    const COMP = ['Ты умеешь заряжать людей хорошим настроением ✨', 'У тебя классный вкус во всём 🔥', 'С тобой всегда легко и интересно 💫', 'Твоя страница — глоток свежего воздуха 🌿'];
+    const HORO = ['Сегодня удачный день для смелых сообщений.', 'Ждите приятный неожиданный лайк.', 'Звёзды советуют выложить сторис — будет много просмотров.', 'Кто-то из подписчиков вспомнит о вас сегодня.', 'Лучшее время, чтобы ответить в Директ — вечер.'];
+    const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+    let guestVibe = '', guestRating = 0, lastSent = 0, guestUser = '';
+    function guestExtra(user) {
+      guestUser = user;
+      document.getElementById('guest-extra').innerHTML = `<div style="margin-bottom:16px"><label class="h3" style="display:block;margin-bottom:6px">Быстрые фразы</label>${TPL.map(t => `<button type="button" class="chip" onclick="useTpl(this.textContent)">${esc(t)}</button>`).join('')}<button type="button" class="chip" onclick="useTpl(COMP[Math.floor(Math.random()*COMP.length)])">🎲 Случайный комплимент</button></div>
+      <div style="margin-bottom:16px"><label class="h3" style="display:block;margin-bottom:6px">Оцени страницу</label>${[1, 2, 3, 4, 5].map(n => `<button type="button" class="chip rate-btn" onclick="rate(${n},this)">⭐${n}</button>`).join('')}</div>
+      <div class="note" style="margin-bottom:16px;background:#fafafa;border-color:#e4e4e7;color:#3f3f46"><b>🔮 Гороскоп @${esc(user)} на сегодня:</b> ${esc(HORO[hash(user + new Date().toDateString()) % HORO.length])}<div style="margin-top:8px"><input id="compat-name" class="input-field" placeholder="Твоё имя — проверим совместимость" style="margin-bottom:6px"><button type="button" class="btn-light" onclick="compat()">Проверить</button> <b id="compat-res" style="color:#db2777"></b></div></div>`;
+    }
+    function useTpl(t) { const a = document.getElementById('anon-text'); a.value = (a.value ? a.value + ' ' : '') + t; a.focus(); }
+    function compat() { const n = document.getElementById('compat-name').value.trim().toLowerCase(); if (n) document.getElementById('compat-res').textContent = (40 + hash(n + guestUser) % 61) + '% совместимости 💞'; }
+    async function pushVibe() { if (currentVisitId) await db.from('guest_visits').update({ vibe_reaction: [guestVibe || 'Без реакции', guestRating ? '⭐' + guestRating : ''].filter(Boolean).join(' · ') }).eq('id', currentVisitId); }
+    async function rate(n, btn) { guestRating = n; document.querySelectorAll('.rate-btn').forEach(b => b.style.background = ''); btn.style.background = '#fecdd3'; await pushVibe(); }
+  </script>
+</body>
+</html>
