@@ -447,17 +447,20 @@
       const username = document.getElementById('new-user-username').value;
       const password = document.getElementById('new-user-password').value;
       const errEl = document.getElementById('create-user-error');
+      errEl.classList.add('hidden');
 
-      const tmp = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-      const { data, error } = await tmp.auth.signUp({ email, password });
+      // Создаем пользователя через Supabase Auth
+      const { data, error } = await db.auth.signUp({ email, password });
       
       if (error) {
-        errEl.textContent = 'Ошибка: ' + error.message;
+        // Выводим точный текст ошибки от сервера на экран
+        errEl.textContent = 'Ошибка Supabase: ' + error.message;
         errEl.classList.remove('hidden');
         return;
       }
 
       if (data.user) {
+        // Записываем профиль в таблицу profiles
         const { error: profileError } = await db.from('profiles').insert({
           id: data.user.id,
           username: username,
@@ -470,7 +473,6 @@
           return;
         }
 
-        await finishApprove();
         alert(`Пользователь @${username} успешно создан!`);
         toggleCreateUserModal(false);
         e.target.reset();
