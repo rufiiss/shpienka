@@ -295,7 +295,7 @@
         if (guestProf) loggedInGuestUsername = '@' + guestProf.username;
       }
 
-      const { data: profile } = await db.from('profiles').select('id').eq('username', username).single();
+     const { data: profile } = await db.from('profiles').select('id').eq('username', username).maybeSingle();
       if (!profile) {
         document.getElementById('guest-target-name').textContent = 'Пользователь не найден';
         return;
