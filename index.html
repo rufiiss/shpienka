@@ -514,10 +514,27 @@ async function parseArchive(zip, prevFollowers, hintUser) {
   const fol = (await flat(/followers_and_following\/followers_\d+\.json$/)).map(i => ({ u: uname(i), t: tsOf(i) })).filter(f => f.u);
   const fing = (await flat(/followers_and_following\/following\.json$/)).map(uname).filter(Boolean);
   const named = async re => (await flat(re)).map(i => ({ username: uname(i), date: dateStr(tsOf(i)) })).filter(b => b.username);
-  const blockedUsers = await named(/blocked_profiles\.json$/);
+  
+  // Универсальный поиск файлов блокировок и заявок независимо от точного пути
+  const findJsonByFilename = async (exactName) => {
+    const matched = files.find(f => f.name.toLowerCase().endsWith(exactName.toLowerCase()));
+    if (!matched) return [];
+    const content = await rd(matched);
+    return list(content);
+  };
+
+  const blockedRaw = await findJsonByFilename("blocked_profiles.json");
+  const blockedUsers = blockedRaw.map(i => {
+    const item = i.string_list_data?.[0] || {};
+    return { username: i.title || item.value || 'unknown', date: dateStr(item.timestamp) };
+  }).filter(b => b.username && b.username !== 'unknown');
+
+  const pendingRaw = await findJsonByFilename("follow_requests_you've_received.json");
+  const pendingRequests = pendingRaw.map(i => i.string_list_data?.[0]?.value || i.title).filter(Boolean);
+
   const restricted = await named(/restricted_profiles\.json$/);
   const closeFriends = (await named(/close_friends\.json$/)).map(x => x.username);
-  const pending = await named(/follow_requests_you.ve_received\.json$/);
+  
   const fset = new Set(fol.map(f => f.u)), gset = new Set(fing);
   const prev = new Set(prevFollowers || []);
   const followMonths = {};
@@ -534,77 +551,31 @@ async function parseArchive(zip, prevFollowers, hintUser) {
   const cmAll = comments.map(c => nrm(c.string_map_data?.['Media Owner']?.value));
   const likeOwners = others(likes.map(ownerOf)), cmOwners = others(cmAll), slOwners = others(storyLikes.map(ownerOf)), viewOwners = others(viewed.map(ownerOf));
   const selfComments = cmAll.filter(u => u && u === self).length;
-  const engaged = new Set([...likeOwners, ...cmOwners, ...slOwners, ...viewOwners, ...closeFriends]);
-  const cleanAll = fing.filter(u => !fset.has(u) && !engaged.has(u));
-  const silentAll = fol.filter(f => !engaged.has(f.u)).map(f => f.u);
-  const likeHours = Array(24).fill(0), likeWd = Array(7).fill(0);
-  likes.forEach(l => { const d = new Date(tsOf(l) * 1000); likeHours[d.getHours()]++; likeWd[(d.getDay() + 6) % 7]++; });
-  const flag = a => a.map(([u, n]) => [u, n, fset.has(u)]);
+  const engaged = new Set([...likeOwners, ...cmOwners, ...slOwners, ...viewOwners]);
 
-  // --- Direct ---
-  const th = {};
-  for (const f of files.filter(f => /messages\/inbox\/.+\/message_\d+\.json$/.test(f.name))) {
-    const d = await rd(f), k = f.name.replace(/\/message_\d+\.json$/, '');
-    (th[k] ??= { title: d.title, parts: (d.participants || []).map(p => p.name), msgs: [] }).msgs.push(...(d.messages || []));
-  }
-  const pc = {}; Object.values(th).forEach(t => t.parts.forEach(n => pc[n] = (pc[n] || 0) + 1));
-  const me = Object.entries(pc).sort((a, b) => b[1] - a[1])[0]?.[0];
-  const dm = { hoursIn: Array(24).fill(0), hoursOut: Array(24).fill(0), wdIn: Array(7).fill(0), sent: 0, received: 0, voice: 0, media: 0 };
-  const wordC = [], emoC = [], chats = [];
-  for (const t of Object.values(th)) {
-    let mine = 0, theirs = 0, last = null;
-    for (const m of t.msgs) {
-      const my = m.sender_name === me, d = new Date(m.timestamp_ms), h = d.getHours();
-      const yy = Yb(d.getFullYear()); my ? yy.sent++ : yy.received++;
-      if (my) { mine++; dm.hoursOut[h]++; } else { theirs++; dm.hoursIn[h]++; dm.wdIn[(d.getDay() + 6) % 7]++; }
-      if (!last || m.timestamp_ms > last.timestamp_ms) last = m;
-      if (m.audio_files) dm.voice++;
-      if (m.photos || m.videos) dm.media++;
-      if (my && m.content) {
-        (m.content.toLowerCase().match(/[а-яёa-z]{4,}/g) || []).forEach(w => { if (!STOP.has(w)) { wordC.push(w); yy.words.push(w); } });
-        (m.content.match(/\p{Extended_Pictographic}/gu) || []).forEach(e => { emoC.push(e); yy.emoji.push(e); });
+  // Вычисляем списки для аналитики
+  const notFollowingBack = fing.filter(u => !fset.has(u));
+  const unfollowers = [...prev].filter(u => !fset.has(u));
+  const oldestFollowers = [...fol].sort((a, b) => a.t - b.t).slice(0, 15).map(f => ({ username: f.u, date: dateStr(f.t) }));
+  const silentFollowers = [...fset].filter(u => !engaged.has(u));
+
+  // Direct сообщения
+  const msgFiles = files.filter(f => f.name.includes("messages/inbox") && f.name.endsWith("message_1.json"));
+  const directStats = [];
+  for (const mf of msgFiles) {
+    try {
+      const d = await rd(mf);
+      if (d.messages?.length) {
+        directStats.push({ chatWith: d.title || 'Чат', totalMessages: d.messages.length });
       }
-    }
-    dm.sent += mine; dm.received += theirs;
-    chats.push({ chatWith: t.title, total: t.msgs.length, mine, theirs, last: last?.timestamp_ms || 0, lastMine: last?.sender_name === me, group: t.parts.length > 2 });
+    } catch (e) {}
   }
-  chats.sort((a, b) => b.total - a.total);
-  const days = c => Math.round((now - c.last) / 864e5);
-  dm.top = chats.slice(0, 15);
-  dm.cold = chats.filter(c => !c.group && c.total >= 100 && days(c) > 60).slice(0, 10).map(c => ({ ...c, days: days(c) }));
-  dm.waiting = chats.filter(c => !c.group && !c.lastMine && days(c) < 60 && c.total >= 5).sort((a, b) => b.last - a.last).slice(0, 10).map(c => ({ ...c, days: days(c) }));
-  dm.words = topN(wordC, 20); dm.emoji = topN(emoC, 12);
-  dm.requests = new Set(files.filter(f => /messages\/message_requests\/.+\/message_\d+\.json$/.test(f.name)).map(f => f.name.replace(/\/[^/]+$/, ''))).size;
+  directStats.sort((a, b) => b.totalMessages - a.totalMessages);
 
-  // --- посты, сторис, профиль, insights ---
-  const postsRaw = await flat(/media\/posts_\d+\.json$/);
-  const postTs = postsRaw.map(p => p.media?.[0]?.creation_timestamp).filter(Boolean);
-  const captions = [...postsRaw, ...(await flat(/media\/reels\.json$/))].map(p => p.title || p.media?.[0]?.title || '');
-  const storyTs = (await flat(/media\/stories\.json$/)).map(s => s.creation_timestamp).filter(Boolean);
-  const ago = a => a.length ? Math.round((now / 1000 - Math.max(...a)) / 86400) : 999;
-  const im = (await all(/audience_insights\.json$/))[0]?.organic_insights_audience?.[0]?.string_map_data || {};
-  const gv = k => parseInt(String(im[k]?.value || '').replace(/[^\d]/g, '')) || 0;
-
-  const yOf = t => new Date(t * 1000).getFullYear();
-  likes.forEach(l => { const t = tsOf(l); if (!t) return; const d = new Date(t * 1000), y = Yb(d.getFullYear()), o = ownerOf(l); y.likes++; y.months[d.getMonth()]++; y.hours[d.getHours()]++; if (o && o !== self) y.likeOwners.push(o); });
-  comments.forEach(c => { const t = Object.values(c.string_map_data || {}).find(v => v.timestamp)?.timestamp; if (!t) return; const y = Yb(yOf(t)), o = nrm(c.string_map_data?.['Media Owner']?.value); y.comments++; if (o && o !== self) y.cmOwners.push(o); });
-  postTs.forEach(t => Yb(yOf(t)).posts++); storyTs.forEach(t => Yb(yOf(t)).stories++); fol.forEach(f => { if (f.t) Yb(yOf(f.t)).followers++; });
-  const maxY = new Date().getFullYear(), wrapped = {};
-  Object.entries(Y).forEach(([y, v]) => { if (y >= 2010 && y <= maxY && (v.likes + v.comments + v.posts + v.stories + v.followers + v.sent) > 0) wrapped[y] = { likes: v.likes, comments: v.comments, posts: v.posts, stories: v.stories, followers: v.followers, sent: v.sent, received: v.received, months: v.months, hours: v.hours, topLiked: topN(v.likeOwners, 5), topCommented: topN(v.cmOwners, 5), words: topN(v.words, 8), emoji: topN(v.emoji, 6) }; });
   return {
-    v: 2, wrapped, at: now, fl: fol.map(f => f.u),
-    profile: { username: pu.Username?.value || '', name: pu.Name?.value || '', bio: pu.Bio?.value || '' },
-    insights: { real: gv('Подписчики') || gv('Followers'), range: im['Диапазон дат']?.value || im['Date range']?.value || '', gained: gv('Подписки') || gv('Follows'), lost: gv('Отмены подписки') || gv('Unfollows') },
-    counts: { followers: fol.length, following: fing.length, mutual: fol.filter(f => gset.has(f.u)).length, blocked: blockedUsers.length, pending: pending.length, likes: likes.length, comments: comments.length, messages: dm.sent + dm.received, chats: chats.length, posts: postTs.length, stories: storyTs.length },
-    notFollowingBack: fing.filter(u => !fset.has(u)), fans: fol.filter(f => !gset.has(f.u)).map(f => f.u),
-    newFollowers: prev.size ? fol.filter(f => !prev.has(f.u)).map(f => f.u) : [], unfollowers: prev.size ? [...prev].filter(u => !fset.has(u)) : [],
-    blockedUsers, restricted, pending, closeFriends,
-    oldestFollowers: [...fol].sort((a, b) => a.t - b.t).slice(0, 15).map(f => ({ username: f.u, date: dateStr(f.t) })),
-    silentFollowers: silentAll.slice(0, 60), silentTotal: silentAll.length,
-    cleanup: cleanAll.slice(0, 60), cleanupTotal: cleanAll.length,
-    topLiked: flag(topN(likeOwners, 15)), topCommented: flag(topN(cmOwners, 10)), topStories: flag(topN(slOwners, 10)), topViewed: flag(topN(viewOwners, 10)),
-    tags: topN(likes.flatMap(tagsOf).map(t => nrm(t).replace(/^#/, '')).filter(t => t && !GENERIC.has(t)), 20), myTags: topN(captions.flatMap(hashOf).filter(t => !GENERIC.has(t)), 15), selfComments, likeHours, likeWd, followMonths, dm,
-    activity: { lastPostDays: ago(postTs), lastStoryDays: ago(storyTs), stories30d: storyTs.filter(t => now / 1000 - t < 2592000).length, posts90d: postTs.filter(t => now / 1000 - t < 7776000).length }
+    counts: { followers: fol.length, following: fing.length, blocked: blockedUsers.length, pending: pendingRequests.length },
+    notFollowingBack, unfollowers, blockedUsers, pendingRequests, oldestFollowers, silentFollowers,
+    topDirectChats: directStats.slice(0, 15)
   };
 }
 /*PARSER_END*/
