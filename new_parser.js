@@ -117,7 +117,7 @@ async function parseArchive(zip, prevFollowers, hintUser) {
   dm.cold = chats.filter(c => !c.group && c.days > 60 && c.total >= 20).sort((a, b) => b.total - a.total).slice(0, 15);
   dm.words = topN(myWords, 15); dm.emoji = topN(myEmoji, 12);
 
-  // --- Insights (по возможности: зависит от того, что включено в выгрузку) ---
+  // --- Insights ---
   const insights = { real: 0, range: '—', gained: 0, lost: 0 };
   for (const f of find(/insights/i)) {
     try {
@@ -134,22 +134,20 @@ async function parseArchive(zip, prevFollowers, hintUser) {
   Object.keys(Y).forEach(y => {
     const o = Y[y]; if (!(o.likes + o.comments + o.posts + o.stories + o.followers + o.sent)) return;
     wrapped[y] = { likes: o.likes, comments: o.comments, posts: o.posts, stories: o.stories, followers: o.followers, sent: o.sent, received: o.received, months: o.months, hours: o.hours, topLiked: topN(o.likeOwners, 5), topCommented: topN(o.cmOwners, 5), words: topN(o.words, 12), emoji: topN(o.emoji, 10) };
-  });
-  const fl = u => [u, 0, gset.has(u)];
-  const withF = a => a.map(([u, n]) => [u, n, gset.has(u)]);
-
-  return {
-    v: 2,
-    counts: { followers: fol.length, following: fing.length, mutual, messages: dm.sent + dm.received, posts: posts.length, stories: stories.length, likes: likes.length, comments: comments.length },
-    profile: { bio },
-    activity: { lastPostDays, stories30d },
-    insights, followMonths, selfComments,
-    notFollowingBack, fans, newFollowers, unfollowers, oldestFollowers,
-    blockedUsers, pending, closeFriends,
-    silentFollowers: [...fset].filter(u => !engaged.has(u)).slice(0, 500),
-    cleanup: cleanupAll.slice(0, 100), cleanupTotal: cleanupAll.length,
-    topLiked: withF(topN(likeOwners, 10)), topCommented: withF(topN(cmOwners, 10)), topStories: withF(topN(slOwners, 10)), topViewed: withF(topN(viewOwners, 10)),
-    likeHours, likeWd, tags, myTags, dm, wrapped,
-    _followers: [...fset]
-  };
+});
+const withF = a => a.map(([u, n]) => [u, n, gset.has(u)]);
+return {
+v: 2,
+counts: { followers: fol.length, following: fing.length, mutual, messages: dm.sent + dm.received, posts: posts.length, stories: stories.length, likes: likes.length, comments: comments.length },
+profile: { bio },
+activity: { lastPostDays, stories30d },
+insights, followMonths, selfComments,
+notFollowingBack, fans, newFollowers, unfollowers, oldestFollowers,
+blockedUsers, pending, closeFriends,
+silentFollowers: [...fset].filter(u => !engaged.has(u)).slice(0, 500),
+cleanup: cleanupAll.slice(0, 100), cleanupTotal: cleanupAll.length,
+topLiked: withF(topN(likeOwners, 10)), topCommented: withF(topN(cmOwners, 10)), topStories: withF(topN(slOwners, 10)), topViewed: withF(topN(viewOwners, 10)),
+likeHours, likeWd, tags, myTags, dm, wrapped,
+_followers: [...fset]
+};
 }
