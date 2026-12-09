@@ -52,9 +52,23 @@
     .chip{display:inline-block;background:#fff1f2;color:#db2777;border-radius:99px;padding:4px 10px;font-size:12px;margin:2px;cursor:pointer;border:none}
     .tip{padding:8px 0;border-bottom:1px solid #f4f4f5;font-size:13px;line-height:1.5}
     table.t{width:100%;border-collapse:collapse;font-size:12px}table.t td,table.t th{padding:8px 6px;border-bottom:1px solid #f4f4f5;text-align:left}
+    /* уведомления */
+    #toasts{position:fixed;top:76px;right:16px;z-index:130;display:flex;flex-direction:column;gap:10px;width:min(380px,calc(100vw - 32px));pointer-events:none}
+    .toast{pointer-events:auto;display:flex;gap:12px;background:#fff;border:1px solid #e4e4e7;border-left:5px solid #db2777;border-radius:14px;padding:14px;box-shadow:0 12px 32px rgba(0,0,0,.2);animation:tIn .25s ease-out}
+    .toast.duel{border-left-color:#7c3aed;animation:tIn .25s ease-out,tPulse 1.4s ease-in-out 4}
+    .toast .ti{font-size:28px;line-height:1}
+    .toast b{display:block;font-size:14px}
+    .toast p{font-size:12px;color:#52525b;margin-top:2px;line-height:1.45;word-break:break-word}
+    .toast .ta{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+    .toast .tx{margin-left:auto;background:none;border:none;color:#a1a1aa;cursor:pointer;font-size:16px;align-self:flex-start}
+    @keyframes tIn{from{opacity:0;transform:translateX(30px)}to{opacity:1;transform:none}}
+    @keyframes tPulse{0%,100%{box-shadow:0 12px 32px rgba(0,0,0,.2)}50%{box-shadow:0 0 0 5px rgba(124,58,237,.35),0 12px 32px rgba(0,0,0,.2)}}
+    .bdg{display:inline-block;min-width:18px;padding:1px 6px;margin-left:6px;border-radius:99px;background:#e11d48;color:#fff;font-size:10px;font-weight:700;line-height:16px;text-align:center}
   </style>
 </head>
 <body>
+
+  <div id="toasts" aria-live="assertive"></div>
 
   <!-- НАВБАР -->
   <nav style="border-bottom: 1px solid #e4e4e7; background: rgba(255,255,255,0.85); backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 50;">
@@ -64,6 +78,7 @@
         SHPIENKA
       </div>
       <div id="nav-actions" style="display: flex; align-items: center; gap: 10px;">
+        <button onclick="enableNotify()" id="btn-notify" class="hidden btn-light" title="Включить системные уведомления">🔔 Уведомления</button>
         <button onclick="showLogin()" id="btn-login-nav" class="btn-light">Вход в кабинет</button>
         <button onclick="logout()" id="btn-logout-nav" class="hidden btn-rose-light">Выйти</button>
       </div>
@@ -253,11 +268,11 @@
       <div id="tab-body"></div>
     </section>
   </main>
-
+  <script src="new_parser.js?v=1"></script>
   <script>
     // === ВАШИ ДАННЫЕ SUPABASE ===
     const SUPABASE_URL = 'https://fpudfywdusuxptivtykg.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_bXjpOWUI8haiuK4o21rMQw_-vTD4I0z';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZwdWRmeXdkdXN1eHB0aXZ0eWtnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU2Nzg0OTEsImV4cCI6MjExMTI1NDQ5MX0.j8FLmT0xtcsBjn4sviMW1bGSVNuQnbmjB93iVuO2xuI';
     // ============================
 
     const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -413,7 +428,7 @@
       }
 
       await loadUserData(activeOwnerId, profile.username || 'user');
-      loadPlay(); joinLobby();
+      loadPlay(); joinLobby(); startInbox();
     }
 
     async function loadAdminUsersList(currentUserId) {
@@ -502,84 +517,161 @@ const GENERIC = new Set('love instagood photooftheday beautiful happy cute like4
 const hashOf = t => (String(t || '').toLowerCase().match(/#[\p{L}\p{N}_]+/gu) || []).map(x => x.slice(1));
 
 async function parseArchive(zip, prevFollowers, hintUser) {
-  const files = Object.values(zip.files).filter(f => !f.dir && /\.json$/i.test(f.name));
+  const files = Object.values(zip.files).filter(f => !f.dir && /\.json$/i.test(f.name) && !/__MACOSX/.test(f.name));
+  if (!files.length) throw new Error('В архиве нет JSON-файлов. Запросите выгрузку в Instagram в формате JSON (не HTML) и загрузите ZIP целиком.');
   const rd = async f => fx(JSON.parse(await f.async('string')));
-  const all = async re => { const r = []; for (const f of files.filter(f => re.test(f.name))) r.push(await rd(f)); return r; };
-  const list = d => Array.isArray(d) ? d : (d && Object.values(d).find(Array.isArray)) || [];
+  const find = re => files.filter(f => re.test(f.name));
+  const all = async re => { const r = []; for (const f of find(re)) { try { r.push(await rd(f)); } catch (_) {} } return r; };
+  const list = d => Array.isArray(d) ? d : (d && typeof d === 'object' && Object.values(d).find(Array.isArray)) || [];
   const flat = async re => (await all(re)).flatMap(list);
+  const uniq = a => [...new Set(a)];
   const now = Date.now();
+  const smd = (i, re) => { const m = i.string_map_data || {}, k = Object.keys(m).find(k => re.test(k)); return k ? m[k] : null; };
+  const ts = i => i.creation_timestamp || i.media?.[0]?.creation_timestamp || tsOf(i) || Object.values(i.string_map_data || {}).find(v => v && v.timestamp)?.timestamp || 0;
   const Y = {}, Yb = y => Y[y] ??= { likes: 0, comments: 0, posts: 0, stories: 0, followers: 0, sent: 0, received: 0, months: Array(12).fill(0), hours: Array(24).fill(0), likeOwners: [], cmOwners: [], words: [], emoji: [] };
+  const yOf = t => t ? new Date(t * 1000).getFullYear() : 0;
+  const okYear = y => y >= 2010 && y <= new Date().getFullYear() + 1;
+  const wordsOf = t => (String(t || '').toLowerCase().match(/\p{L}{4,}/gu) || []).filter(w => !STOP.has(w));
+  const emojiOf = t => String(t || '').match(/\p{Extended_Pictographic}/gu) || [];
 
-  // --- подписчики / подписки / списки ---
-  const fol = (await flat(/followers_and_following\/followers_\d+\.json$/)).map(i => ({ u: uname(i), t: tsOf(i) })).filter(f => f.u);
-  const fing = (await flat(/followers_and_following\/following\.json$/)).map(uname).filter(Boolean);
-  const named = async re => (await flat(re)).map(i => ({ username: uname(i), date: dateStr(tsOf(i)) })).filter(b => b.username);
-  
-  // Универсальный поиск файлов блокировок и заявок независимо от точного пути
-  const findJsonByFilename = async (exactName) => {
-    const matched = files.find(f => f.name.toLowerCase().endsWith(exactName.toLowerCase()));
-    if (!matched) return [];
-    const content = await rd(matched);
-    return list(content);
-  };
+  // --- подписчики / подписки ---
+  const folRaw = (await flat(/followers_and_following\/followers_\d+\.json$/)).map(i => ({ u: uname(i), t: tsOf(i) })).filter(f => f.u);
+  const seenF = new Set(), fol = folRaw.filter(f => !seenF.has(f.u) && seenF.add(f.u));
+  const fing = uniq((await flat(/followers_and_following\/following\.json$/)).map(uname).filter(Boolean));
+  const people = async re => (await flat(re)).map(i => ({ username: uname(i), date: dateStr(tsOf(i)) })).filter(b => b.username);
+  const blockedUsers = await people(/blocked_profiles\.json$/);
+  const pending = await people(/(pending_follow_requests|follow_requests_you've_received)\.json$/i);
+  const closeFriends = (await people(/close_friends\.json$/)).map(x => x.username);
 
-  const blockedRaw = await findJsonByFilename("blocked_profiles.json");
-  const blockedUsers = blockedRaw.map(i => {
-    const item = i.string_list_data?.[0] || {};
-    return { username: i.title || item.value || 'unknown', date: dateStr(item.timestamp) };
-  }).filter(b => b.username && b.username !== 'unknown');
-
-  const pendingRaw = await findJsonByFilename("follow_requests_you've_received.json");
-  const pendingRequests = pendingRaw.map(i => i.string_list_data?.[0]?.value || i.title).filter(Boolean);
-
-  const restricted = await named(/restricted_profiles\.json$/);
-  const closeFriends = (await named(/close_friends\.json$/)).map(x => x.username);
-  
-  const fset = new Set(fol.map(f => f.u)), gset = new Set(fing);
-  const prev = new Set(prevFollowers || []);
+  const fset = new Set(fol.map(f => f.u)), gset = new Set(fing), prev = new Set(prevFollowers || []);
   const followMonths = {};
-  fol.forEach(f => { if (f.t) { const k = new Date(f.t * 1000).toISOString().slice(0, 7); followMonths[k] = (followMonths[k] || 0) + 1; } });
+  fol.forEach(f => {
+    if (!f.t) return;
+    const k = new Date(f.t * 1000).toISOString().slice(0, 7); followMonths[k] = (followMonths[k] || 0) + 1;
+    const y = yOf(f.t); if (okYear(y)) Yb(y).followers++;
+  });
+  const mutual = fing.filter(u => fset.has(u)).length;
+  const notFollowingBack = fing.filter(u => !fset.has(u));
+  const fans = [...fset].filter(u => !gset.has(u));
+  const unfollowers = prev.size ? [...prev].filter(u => !fset.has(u)) : [];
+  const newFollowers = prev.size ? [...fset].filter(u => !prev.has(u)) : [];
+  const oldestFollowers = fol.filter(f => f.t).sort((a, b) => a.t - b.t).slice(0, 15).map(f => ({ username: f.u, date: dateStr(f.t) }));
+
+  // --- профиль ---
+  const pu = (await all(/personal_information\/personal_information\.json$/))[0]?.profile_user?.[0]?.string_map_data || {};
+  const pval = re => { const k = Object.keys(pu).find(k => re.test(k)); return k ? (pu[k]?.value || '') : ''; };
+  const self = nrm(pval(/^(username|имя пользователя)$/i) || hintUser);
+  const selfName = pval(/^(name|имя)$/i);
+  const bio = pval(/^(bio|биография|о себе)$/i);
 
   // --- ваша активность ---
   const likes = await flat(/likes\/liked_posts\.json$/);
   const comments = await flat(/comments\/(post_comments(_\d+)?|reels_comments)\.json$/);
   const storyLikes = await flat(/story_likes\.json$/);
   const viewed = await flat(/story_interactions\/stories_viewed\.json$/);
-  const pu = (await all(/personal_information\/personal_information\.json$/))[0]?.profile_user?.[0]?.string_map_data || {};
-  const self = nrm(pu.Username?.value || hintUser);
+  const posts = (await flat(/media\/posts_\d+\.json$/));
+  const stories = (await flat(/media\/stories\.json$/));
   const others = a => a.filter(u => u && u !== self);
-  const cmAll = comments.map(c => nrm(c.string_map_data?.['Media Owner']?.value));
-  const likeOwners = others(likes.map(ownerOf)), cmOwners = others(cmAll), slOwners = others(storyLikes.map(ownerOf)), viewOwners = others(viewed.map(ownerOf));
-  const selfComments = cmAll.filter(u => u && u === self).length;
+  const cmRows = comments.map(c => ({ owner: nrm(smd(c, /^(media owner|владелец медиа|владелец)$/i)?.value), text: smd(c, /^(comment|комментарий)$/i)?.value || '', t: ts(c) }));
+  const likeOwners = others(likes.map(ownerOf)), cmOwners = others(cmRows.map(c => c.owner)), slOwners = others(storyLikes.map(ownerOf)), viewOwners = others(viewed.map(ownerOf));
+  const selfComments = cmRows.filter(c => c.owner && c.owner === self).length;
   const engaged = new Set([...likeOwners, ...cmOwners, ...slOwners, ...viewOwners]);
 
-  // Вычисляем списки для аналитики
-  const notFollowingBack = fing.filter(u => !fset.has(u));
-  const unfollowers = [...prev].filter(u => !fset.has(u));
-  const oldestFollowers = [...fol].sort((a, b) => a.t - b.t).slice(0, 15).map(f => ({ username: f.u, date: dateStr(f.t) }));
-  const silentFollowers = [...fset].filter(u => !engaged.has(u));
+  const likeHours = Array(24).fill(0), likeWd = Array(7).fill(0);
+  likes.forEach(i => {
+    const t = ts(i); if (!t) return; const d = new Date(t * 1000), y = d.getFullYear();
+    likeHours[d.getHours()]++; likeWd[(d.getDay() + 6) % 7]++;
+    if (okYear(y)) { const o = Yb(y); o.likes++; o.months[d.getMonth()]++; o.hours[d.getHours()]++; const ow = ownerOf(i); if (ow && ow !== self) o.likeOwners.push(ow); }
+  });
+  cmRows.forEach(c => {
+    if (!c.t) return; const y = yOf(c.t); if (!okYear(y)) return;
+    const o = Yb(y); o.comments++; if (c.owner && c.owner !== self) o.cmOwners.push(c.owner);
+    o.words.push(...wordsOf(c.text)); o.emoji.push(...emojiOf(c.text));
+  });
+  const postTs = posts.map(ts).filter(Boolean), storyTs = stories.map(ts).filter(Boolean);
+  postTs.forEach(t => { const y = yOf(t); if (okYear(y)) Yb(y).posts++; });
+  storyTs.forEach(t => { const y = yOf(t); if (okYear(y)) Yb(y).stories++; });
+  const lastPostDays = postTs.length ? Math.floor((now / 1000 - Math.max(...postTs)) / 86400) : 999;
+  const stories30d = storyTs.filter(t => now / 1000 - t < 30 * 86400).length;
+  const myTags = topN(posts.flatMap(p => hashOf(p.title || p.media?.[0]?.title)).filter(t => !GENERIC.has(t)), 12);
+  const tags = topN(likes.flatMap(tagsOf).map(t => String(t).replace(/^#/, '').toLowerCase()).filter(t => t && !GENERIC.has(t)), 12);
 
-  // Direct сообщения
-  const msgFiles = files.filter(f => f.name.includes("messages/inbox") && f.name.endsWith("message_1.json"));
-  const directStats = [];
-  for (const mf of msgFiles) {
-    try {
-      const d = await rd(mf);
-      if (d.messages?.length) {
-        directStats.push({ chatWith: d.title || 'Чат', totalMessages: d.messages.length });
-      }
-    } catch (e) {}
+  // --- Direct ---
+  const threads = {};
+  for (const f of files) {
+    const m = f.name.match(/messages\/(inbox|message_requests|filtered_threads)\/([^/]+)\/message_\d+\.json$/);
+    if (!m) continue;
+    let d; try { d = await rd(f); } catch (_) { continue; }
+    const t = threads[m[1] + '/' + m[2]] ??= { kind: m[1], title: d.title, group: (d.participants || []).length > 2, parts: (d.participants || []).map(p => p.name), msgs: [] };
+    t.msgs.push(...(d.messages || []));
   }
-  directStats.sort((a, b) => b.totalMessages - a.totalMessages);
+  const inbox = Object.values(threads).filter(t => t.kind === 'inbox');
+  const cnt = {}; inbox.forEach(t => t.parts.forEach(p => { cnt[p] = (cnt[p] || 0) + 1; }));
+  const topPart = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  const meName = cnt[selfName] ? selfName : topPart;
+  const dm = { sent: 0, received: 0, voice: 0, media: 0, requests: Object.values(threads).filter(t => t.kind !== 'inbox').length, hoursIn: Array(24).fill(0), hoursOut: Array(24).fill(0), wdIn: Array(7).fill(0), top: [], waiting: [], cold: [], words: [], emoji: [] };
+  const myWords = [], myEmoji = [], chats = [];
+  for (const t of inbox) {
+    let mine = 0, theirs = 0, last = null;
+    for (const m of t.msgs) {
+      const ms = m.timestamp_ms || 0, d = new Date(ms), isMe = m.sender_name === meName, y = d.getFullYear();
+      if (ms && (!last || ms > last.ms)) last = { ms, isMe };
+      if (m.audio_files?.length) dm.voice++;
+      if (m.photos?.length || m.videos?.length) dm.media++;
+      if (isMe) {
+        mine++; if (ms) dm.hoursOut[d.getHours()]++;
+        if (typeof m.content === 'string') { const w = wordsOf(m.content), e = emojiOf(m.content); myWords.push(...w); myEmoji.push(...e); if (ms && okYear(y)) { Yb(y).words.push(...w); Yb(y).emoji.push(...e); } }
+        if (ms && okYear(y)) Yb(y).sent++;
+      } else {
+        theirs++; if (ms) { dm.hoursIn[d.getHours()]++; dm.wdIn[(d.getDay() + 6) % 7]++; }
+        if (ms && okYear(y)) Yb(y).received++;
+      }
+    }
+    chats.push({ chatWith: t.title || 'Диалог', group: t.group, total: mine + theirs, mine, theirs, days: last ? Math.max(0, Math.floor((now - last.ms) / 864e5)) : 0, lastMine: !!last?.isMe });
+    dm.sent += mine; dm.received += theirs;
+  }
+  dm.top = [...chats].sort((a, b) => b.total - a.total).slice(0, 15);
+  dm.waiting = chats.filter(c => !c.group && !c.lastMine && c.days <= 60 && c.total >= 3).sort((a, b) => a.days - b.days).slice(0, 15);
+  dm.cold = chats.filter(c => !c.group && c.days > 60 && c.total >= 20).sort((a, b) => b.total - a.total).slice(0, 15);
+  dm.words = topN(myWords, 15); dm.emoji = topN(myEmoji, 12);
 
-  return {
-    counts: { followers: fol.length, following: fing.length, blocked: blockedUsers.length, pending: pendingRequests.length },
-    notFollowingBack, unfollowers, blockedUsers, pendingRequests, oldestFollowers, silentFollowers,
-    topDirectChats: directStats.slice(0, 15)
-  };
+  // --- Insights ---
+  const insights = { real: 0, range: '—', gained: 0, lost: 0 };
+  for (const f of find(/insights/i)) {
+    try {
+      const d = await rd(f);
+      for (const it of list(d)) {
+        const v = smd(it, /^(followers?|подписчики|количество подписчиков)$/i)?.value;
+        if (v != null && !isNaN(+v)) insights.real = Math.max(insights.real, +v);
+      }
+    } catch (_) {}
+  }
+
+  const cleanupAll = notFollowingBack.filter(u => !engaged.has(u));
+  const wrapped = {};
+  Object.keys(Y).forEach(y => {
+    const o = Y[y]; if (!(o.likes + o.comments + o.posts + o.stories + o.followers + o.sent)) return;
+    wrapped[y] = { likes: o.likes, comments: o.comments, posts: o.posts, stories: o.stories, followers: o.followers, sent: o.sent, received: o.received, months: o.months, hours: o.hours, topLiked: topN(o.likeOwners, 5), topCommented: topN(o.cmOwners, 5), words: topN(o.words, 12), emoji: topN(o.emoji, 10) };
+});
+const withF = a => a.map(([u, n]) => [u, n, gset.has(u)]);
+return {
+v: 2,
+counts: { followers: fol.length, following: fing.length, mutual, messages: dm.sent + dm.received, posts: posts.length, stories: stories.length, likes: likes.length, comments: comments.length },
+profile: { bio },
+activity: { lastPostDays, stories30d },
+insights, followMonths, selfComments,
+notFollowingBack, fans, newFollowers, unfollowers, oldestFollowers,
+blockedUsers, pending, closeFriends,
+silentFollowers: [...fset].filter(u => !engaged.has(u)).slice(0, 500),
+cleanup: cleanupAll.slice(0, 100), cleanupTotal: cleanupAll.length,
+topLiked: withF(topN(likeOwners, 10)), topCommented: withF(topN(cmOwners, 10)), topStories: withF(topN(slOwners, 10)), topViewed: withF(topN(viewOwners, 10)),
+likeHours, likeWd, tags, myTags, dm, wrapped,
+_followers: [...fset]
+};
 }
 /*PARSER_END*/
 
+    let unreadMsgs = 0, pendCh = 0;
     let S = null, G = { visits: [], msgs: [] }, hist = [], curTab = 'overview', REQ = [], reqPending = 0, pendingApproveId = null, playBadge = 0, wrYear = null, PL = [], PLN = {}, MYW = [], MYC = [];
     const TABS = [['overview', '📊 Обзор'], ['followers', '👥 Подписчики'], ['activity', '❤️ Активность'], ['direct', '💬 Direct'], ['growth', '🚀 Продвижение'], ['wrapped', '🎁 Итоги года'], ['play', '🎮 Играть'], ['guests', '🕵️ Гости'], ['admin', '👑 Админ'], ['requests', '📨 Заявки']];
     const C = (t, b) => `<div class="card"><div class="h3">${t}</div>${b}</div>`;
@@ -620,13 +712,13 @@ async function parseArchive(zip, prevFollowers, hintUser) {
       n.textContent = txt; n.classList.toggle('hidden', !txt);
     }
     function buildTabs() {
-      const isA = currentProfile?.role === 'admin';
-      document.getElementById('tabs').innerHTML = TABS.filter(t => !['admin', 'requests'].includes(t[0]) || isA).map(t => `<button class="tab-btn ${t[0] === curTab ? 'btn-dark' : 'btn-light'}" style="padding:8px 14px;font-size:12px;white-space:nowrap" onclick="switchTab('${t[0]}')">${t[1]}${(t[0] === 'requests' ? reqPending : t[0] === 'play' ? playBadge : 0) ? ' (' + (t[0] === 'requests' ? reqPending : playBadge) + ')' : ''}</button>`).join('');
+      const isA = currentProfile?.role === 'admin', bdg = k => k === 'requests' ? reqPending : k === 'play' ? playBadge : k === 'guests' ? unreadMsgs : 0;
+      document.getElementById('tabs').innerHTML = TABS.filter(t => !['admin', 'requests'].includes(t[0]) || isA).map(t => `<button class="tab-btn ${t[0] === curTab ? 'btn-dark' : 'btn-light'}" style="padding:8px 14px;font-size:12px;white-space:nowrap" onclick="switchTab('${t[0]}')">${t[1]}${bdg(t[0]) ? `<span class="bdg">${bdg(t[0])}</span>` : ''}</button>`).join('');
     }
     function switchTab(n) { curTab = n; buildTabs(); renderTab(); }
     function renderTab() {
       const b = document.getElementById('tab-body');
-      if (curTab === 'guests') { b.innerHTML = tabGuests(); return; }
+      if (curTab === 'guests') { markMsgsSeen(); b.innerHTML = tabGuests(); return; }
       if (curTab === 'admin') { tabAdmin(); return; }
       if (curTab === 'requests') { tabRequests(); return; }
       if (curTab === 'play') { tabPlay(); return; }
@@ -753,11 +845,12 @@ async function parseArchive(zip, prevFollowers, hintUser) {
         const summary = await parseArchive(zip, prevFollowers, currentProfile?.username);
 
         // Сохраняем в Supabase
-        await db.from('ig_analytics').insert({
-          owner_id: activeOwnerId,
-          followers_list: summary.notFollowingBack ? [...fset || []] : [],
-          stats_summary: summary
-        });
+        const { error: insErr } = await db.from('ig_analytics').insert({
+  owner_id: activeOwnerId,
+  followers_list: summary._followers || [],
+  stats_summary: summary
+});
+if (insErr) throw insErr;
 
         alert('Архив успешно обработан и сохранен!');
         location.reload();
@@ -805,8 +898,9 @@ async function parseArchive(zip, prevFollowers, hintUser) {
     }
 
     // ===== ИГРЫ И ПОДМИГИВАНИЯ =====
-    const GAMES = { reaction: ['⚡ Реакция', '3 попытки, среднее время, меньше — лучше', 'мс'], clicker: ['👆 Кликер', 'клики за 10 секунд, больше — лучше', 'клик.'] };
-    const outcome = (c, me) => { if (c.status !== 'done') return null; const a = c.from_score, b = c.to_score; if (a === b) return 'draw'; const fw = c.game === 'reaction' ? a < b : a > b; return fw === (c.from_id === me) ? 'win' : 'lose'; };
+    const GAMES = { reaction: ['⚡ Реакция', '3 попытки, среднее время, меньше — лучше', 'мс', true], clicker: ['👆 Кликер', 'клики за 10 секунд, больше — лучше', 'клик.'],
+      memory: ['🧠 Запомни ход', 'повторяй всё более длинную цепочку цветов, очки — пройденные раунды', 'раунд.'], stack: ['🏗️ Башня', 'тапай, когда блок над башней: точнее — выше, очки — этажи', 'этаж.'] };
+    const outcome = (c, me) => { if (c.status !== 'done') return null; const a = c.from_score, b = c.to_score; if (a === b) return 'draw'; const fw = GAMES[c.game]?.[3] ? a < b : a > b; return fw === (c.from_id === me) ? 'win' : 'lose'; };
     async function loadPlay() {
       const me = currentUser.id, f = `from_id.eq.${me},to_id.eq.${me}`;
       const [p, w, c] = await Promise.all([db.rpc('list_players'), db.from('winks').select('*').or(f).order('created_at', { ascending: false }).limit(50), db.from('challenges').select('*').or(f).order('created_at', { ascending: false }).limit(50)]);
@@ -822,14 +916,14 @@ async function parseArchive(zip, prevFollowers, hintUser) {
       const inW = MYW.filter(w => w.to_id === me), inC = MYC.filter(c => c.to_id === me && c.status === 'pending'), hist = MYC.filter(c => c.status !== 'pending' || c.from_id === me).slice(0, 20);
       const sc = { win: 0, lose: 0, draw: 0 }; MYC.forEach(c => { const o = outcome(c, me); if (o) sc[o]++; });
       const lab = { win: '🏆 победа', lose: 'поражение', draw: 'ничья' };
-      const today = new Date().toISOString().slice(0, 10), dg = Math.floor(Date.now() / 864e5) % 2 ? 'reaction' : 'clicker';
+      const today = new Date().toISOString().slice(0, 10), GK = Object.keys(GAMES), dg = GK[Math.floor(Date.now() / 864e5) % GK.length];
       const [dbd, dbl, dsc] = await Promise.all([db.rpc('daily_board', { p_day: today }), db.rpc('duel_board'), db.from('game_scores').select('day').eq('kind', 'daily').order('day', { ascending: false }).limit(90)]);
       if (curTab !== 'play') return;
       const days = new Set((dsc.data || []).map(r => r.day)); let streak = 0; const d0 = new Date(today + 'T00:00:00Z'); if (!days.has(today)) d0.setUTCDate(d0.getUTCDate() - 1);
       while (days.has(d0.toISOString().slice(0, 10))) { streak++; d0.setUTCDate(d0.getUTCDate() - 1); }
       const sqlNote = '<div class="note">Для рейтингов выполните supabase_duels.sql</div>';
       const duelCard = C('⚔️ Живая дуэль (2–3 игрока)', `<div style="display:flex;flex-wrap:wrap;gap:6px">${Object.keys(DUELS).map(g => `<button class="btn-dark" onclick="createDuel('${g}')">${DUELS[g][0]}</button>`).join('')}</div><div style="display:flex;gap:6px;margin-top:10px"><input id="duel-code" class="input-field" maxlength="5" placeholder="Код комнаты" style="text-transform:uppercase"><button class="btn-light" onclick="joinDuel(document.getElementById('duel-code').value)">Войти</button></div><div class="h3" style="margin:14px 0 6px">Сейчас онлайн</div><div id="online-list"></div><p style="font-size:11px;color:#a1a1aa;margin-top:10px">Создайте комнату, позовите друзей из лобби или отправьте им код. Играть можно, пока все на сайте.</p>`);
-      const dailyCard = C(`🔥 Игра дня: ${GAMES[dg][0]}`, `<div class="tip">Серия: <b>${streak}</b> дн. подряд${days.has(today) ? ' · сегодня уже сыграно' : ''}</div><button class="btn-dark" style="margin:8px 0" onclick="playDaily('${dg}')">Сыграть</button>${dbd.error ? sqlNote : L(dbd.data, r => `@${esc(r.username)}<small>${r.score} ${GAMES[r.game][2]}</small>`)}`);
+      const dailyCard = C(`🔥 Игра дня: ${GAMES[dg][0]}`, `<div class="tip">Серия: <b>${streak}</b> дн. подряд${days.has(today) ? ' · сегодня уже сыграно' : ''}</div><button class="btn-dark" style="margin:8px 0" onclick="playDaily('${dg}')">Сыграть</button>${dbd.error ? sqlNote : L((dbd.data || []).slice().sort((a, b) => GAMES[a.game]?.[3] ? a.score - b.score : b.score - a.score), r => `@${esc(r.username)}<small>${r.score} ${GAMES[r.game][2]}</small>`)}`);
       const boardCard = C('🏆 Топ дуэлянтов', dbl.error ? sqlNote : L(dbl.data, r => `@${esc(r.username)}<small>${r.wins} побед</small>`));
       b.innerHTML = `<div class="grid2">${duelCard}${dailyCard}${boardCard}${C('Вызвать или подмигнуть', PL.length ? `<select id="pl-opp" class="input-field" style="margin-bottom:10px">${PL.map(p => `<option value="${esc(p.id)}">@${esc(p.username)}</option>`).join('')}</select><div style="display:flex;flex-wrap:wrap;gap:6px"><button class="btn-rose-light" onclick="wink(document.getElementById('pl-opp').value)">😉 Подмигнуть</button>${Object.keys(GAMES).map(g => `<button class="btn-dark" onclick="startChallenge('${g}')">${GAMES[g][0]}</button>`).join('')}</div><p style="font-size:11px;color:#a1a1aa;margin-top:10px">Сначала играете вы, соперник проходит ту же игру, когда зайдёт. ${Object.keys(GAMES).map(g => GAMES[g][0] + ': ' + GAMES[g][1]).join('. ')}.</p>` : '<p style="font-size:12px;color:#71717a">Пока нет других игроков.</p>')}
         ${C('Вас вызвали на игру', L(inC, c => `<span>${nm(c.from_id)} · ${GAMES[c.game][0]} <small>${c.from_score} ${GAMES[c.game][2]}</small></span><span><button class="btn-dark" style="padding:4px 10px;font-size:11px" onclick="acceptChallenge('${esc(c.id)}')">Принять</button> <button class="btn-light" style="padding:4px 10px;font-size:11px" onclick="declineChallenge('${esc(c.id)}')">✕</button></span>`))}
@@ -857,13 +951,14 @@ async function parseArchive(zip, prevFollowers, hintUser) {
       if (error) return alert(error.message); tabPlay();
     }
     function runGame(game, cb) {
-      const ov = document.createElement('div'), box = document.createElement('div'), x = document.createElement('button'); let timer = 0, iv = 0;
+      const ov = document.createElement('div'), box = document.createElement('div'), x = document.createElement('button'); let timer = 0, iv = 0, stopEng = null, fin = false;
       ov.style.cssText = 'position:fixed;inset:0;z-index:100;background:#18181b;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;user-select:none;touch-action:manipulation';
       x.textContent = '✕'; x.style.cssText = 'position:absolute;top:16px;right:16px;background:none;border:none;color:#fff;font-size:22px;cursor:pointer';
-      x.onclick = e => { e.stopPropagation(); clearTimeout(timer); clearInterval(iv); ov.remove(); };
+      x.onclick = e => { e.stopPropagation(); clearTimeout(timer); clearInterval(iv); stopEng && stopEng(); ov.remove(); };
       ov.append(x, box); document.body.appendChild(ov);
       const set = (bg, html) => { ov.style.background = bg; box.innerHTML = html; }, big = t => `<div style="font-size:30px;font-weight:700">${t}</div>`, sub = t => `<div style="font-size:13px;color:#d4d4d8;margin-top:8px">${t}</div>`;
-      const end = async score => { ov.onclick = null; set('#18181b', big(score + ' ' + GAMES[game][2]) + sub('Сохраняю результат…')); try { await cb(score); } catch (e) { alert(e.message || e); } ov.remove(); };
+      const end = async score => { if (fin) return; fin = true; stopEng && stopEng(); ov.onclick = null; set('#18181b', big(score + ' ' + GAMES[game][2]) + sub('Сохраняю результат…')); try { await cb(score); } catch (e) { alert(e.message || e); } ov.remove(); };
+      if (GE[game]) { stopEng = GE[game]({ ov, box, set, rnd: Math.random, prog() {}, end }); return; }
       if (game === 'reaction') {
         const times = []; let t0 = 0, st = 'idle';
         set('#18181b', big('⚡ Реакция') + sub('Как только экран станет зелёным — жми. Нажми, чтобы начать.'));
@@ -883,8 +978,240 @@ async function parseArchive(zip, prevFollowers, hintUser) {
     }
 
 
+    // ===== ЗВУК =====
+    let audioCtx = null;
+    function tone(f, dur = .15, type = 'sine', vol = .16, at = 0) {
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const t = audioCtx.currentTime + at, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = type; o.frequency.value = f;
+        g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+        o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + dur + .02);
+      } catch (_) {}
+    }
+    // браузеры разрешают звук только после первого касания — «разблокируем» его заранее
+    ['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, () => tone(1, .01, 'sine', .0001), { once: true, passive: true }));
+
+    // ===== УВЕДОМЛЕНИЯ =====
+    const BASE_TITLE = 'SHPIENKA';
+    let inboxTimer = 0, inboxBusy = false, inboxAgain = false, titleIv = 0; const inboxCh = [];
+    const nkey = k => `shp_${k}_${currentUser?.id || ''}`;
+    const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } };
+    const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
+
+    function beep(kind) {
+      if (kind === 'duel') [[660, 0], [880, .15], [660, .3], [988, .45]].forEach(([f, t]) => tone(f, .13, 'square', .13, t));
+      else [[880, 0], [1175, .13]].forEach(([f, t]) => tone(f, .16, 'sine', .2, t));
+      try { navigator.vibrate && navigator.vibrate(kind === 'duel' ? [120, 60, 120, 60, 220] : [90]); } catch (_) {}
+    }
+    function toast({ key, icon, title, text, tone: cls, actions = [], ttl = 0 }) {
+      const root = document.getElementById('toasts'); if (!root) return null;
+      if (key) dismissToast(key);
+      const t = document.createElement('div'); t.className = 'toast ' + (cls || ''); t.setAttribute('role', 'alert'); if (key) t.dataset.key = key;
+      t.innerHTML = `<div class="ti">${icon || '🔔'}</div><div style="flex:1;min-width:0"><b>${esc(title)}</b><p>${esc(text || '')}</p><div class="ta"></div></div><button class="tx" aria-label="Закрыть">✕</button>`;
+      actions.forEach(([label, fn, c]) => { const b = document.createElement('button'); b.className = c || 'btn-light'; b.style.cssText = 'padding:7px 14px;font-size:12px'; b.textContent = label; b.onclick = () => { t.remove(); fn && fn(); }; t.querySelector('.ta').appendChild(b); });
+      t.querySelector('.tx').onclick = () => t.remove();
+      root.appendChild(t); if (ttl) setTimeout(() => t.remove(), ttl);
+      return t;
+    }
+    const dismissToast = key => document.querySelectorAll('#toasts .toast').forEach(t => { if (t.dataset.key === key) t.remove(); });
+    // системное уведомление ОС — только когда вкладка не на виду
+    function sysNotify(title, body, tag) {
+      try {
+        if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+        const n = new Notification(title, { body, tag }); n.onclick = () => { window.focus(); n.close(); };
+      } catch (_) {}
+    }
+    function initNotifyBtn() { const b = document.getElementById('btn-notify'); if (b && 'Notification' in window && Notification.permission === 'default') b.classList.remove('hidden'); }
+    async function enableNotify() {
+      try {
+        const p = await Notification.requestPermission(); document.getElementById('btn-notify').classList.add('hidden');
+        toast({ icon: p === 'granted' ? '🔔' : '🔕', title: p === 'granted' ? 'Уведомления включены' : 'Уведомления выключены', ttl: 7000,
+          text: p === 'granted' ? 'Мы сообщим о вызове на дуэль и новых сообщениях, даже если вкладка в фоне.' : 'Браузер их не разрешил, но внутри сайта оповещения всё равно будут появляться.' });
+      } catch (_) {}
+    }
+    function updateAttention() {
+      if (currentUser) buildTabs();
+      clearInterval(titleIv); const n = unreadMsgs + pendCh;
+      if (!n) { document.title = BASE_TITLE; return; }
+      const base = `(${n}) ${BASE_TITLE}`, alt = pendCh ? '⚔️ Вызов на дуэль!' : '📩 Новое сообщение!';
+      document.title = base;
+      if (document.hidden) { let f = 0; titleIv = setInterval(() => { document.title = ++f % 2 ? alt : base; }, 1200); }
+    }
+    document.addEventListener('visibilitychange', () => { updateAttention(); if (!document.hidden) checkInbox(); });
+
+    // кабинет текущего пользователя (админ мог переключиться на чужой)
+    async function openMyTab(tab) {
+      const me = currentUser.id;
+      if (activeOwnerId !== me) { activeOwnerId = me; const sel = document.getElementById('admin-user-select'); if (sel) sel.value = me; await loadUserData(me, currentProfile?.username || 'user'); }
+      switchTab(tab); window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    function markMsgsSeen() {
+      if (!currentUser || activeOwnerId !== currentUser.id) return;
+      const top = G.msgs[0]?.created_at, cur = lsGet(nkey('msgseen'), null);
+      if (top && (!cur || Date.parse(top) > Date.parse(cur))) lsSet(nkey('msgseen'), top);
+      unreadMsgs = 0; dismissToast('msg'); updateAttention();
+    }
+    function startInbox() {
+      if (inboxCh.length || !currentUser) return;
+      const me = currentUser.id, sub = (name, table, col) => db.channel(`${name}:${me}`)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table, filter: `${col}=eq.${me}` }, () => checkInbox())
+        .subscribe(st => { if (st === 'CHANNEL_ERROR') console.warn(`Realtime для ${table} не включён, работает опрос раз в 20 с`); });
+      inboxCh.push(sub('inbox-m', 'anonymous_messages', 'owner_id'), sub('inbox-c', 'challenges', 'to_id'));
+      inboxTimer = setInterval(checkInbox, 20000); initNotifyBtn(); checkInbox();
+    }
+    async function checkInbox() {
+      if (!currentUser) return;
+      if (inboxBusy) { inboxAgain = true; return; }
+      inboxBusy = true;
+      try {
+        const me = currentUser.id;
+        const [m, c] = await Promise.all([
+          db.from('anonymous_messages').select('id,created_at,sender_hint').eq('owner_id', me).order('created_at', { ascending: false }).limit(50),
+          db.from('challenges').select('id,from_id,game,from_score').eq('to_id', me).eq('status', 'pending').order('created_at', { ascending: false }).limit(20)
+        ]);
+        const told = new Set(lsGet(nkey('notified'), [])); let sound = null;
+
+        if (!m.error) {
+          const rows = m.data || []; let seen = lsGet(nkey('msgseen'), null);
+          if (seen == null) { seen = rows[0]?.created_at || new Date(0).toISOString(); lsSet(nkey('msgseen'), seen); } // старые письма считаем прочитанными
+          const fresh = rows.filter(r => Date.parse(r.created_at) > Date.parse(seen)), nw = fresh.filter(r => !told.has('m' + r.id));
+          unreadMsgs = fresh.length;
+          if (nw.length) {
+            nw.forEach(r => told.add('m' + r.id)); sound = sound || 'msg';
+            const onTab = curTab === 'guests' && activeOwnerId === me && !document.hidden;
+            const ttl = nw.length === 1 ? `От: ${nw[0].sender_hint || 'Аноним'}` : `Новых сообщений: ${unreadMsgs}`;
+            sysNotify('📩 Новое анонимное сообщение', ttl, 'msg');
+            toast({ key: 'msg', icon: '📩', title: nw.length === 1 ? 'Новое анонимное сообщение' : `Новые сообщения: ${nw.length}`, text: ttl, ttl: onTab ? 6000 : 0,
+              actions: [['Прочитать', () => openMyTab('guests'), 'btn-dark'], ['Позже']] });
+            if (activeOwnerId === me && curTab === 'guests') await loadUserData(me, currentProfile?.username || 'user');
+          }
+        }
+
+        if (!c.error) {
+          const rows = c.data || []; pendCh = rows.length;
+          const have = new Set(rows.map(r => 'c' + r.id));
+          document.querySelectorAll('#toasts .toast').forEach(t => { const k = t.dataset.key || ''; if (k[0] === 'c' && k !== 'cmany' && !have.has(k)) t.remove(); });
+          if (!rows.length) dismissToast('cmany');
+          const nw = rows.filter(r => GAMES[r.game] && !told.has('c' + r.id));
+          if (nw.length) {
+            await loadPlay(); nw.forEach(r => told.add('c' + r.id)); sound = 'duel';
+            const nm = id => '@' + (PLN[id] || 'кто-то');
+            if (nw.length === 1) {
+              const r = nw[0], g = GAMES[r.game], txt = `${nm(r.from_id)} · ${g[0]}. Результат соперника: ${r.from_score} ${g[2]}`;
+              sysNotify('⚔️ Вас вызвали на дуэль', txt, 'c' + r.id);
+              toast({ key: 'c' + r.id, tone: 'duel', icon: '⚔️', title: 'Вас вызвали на дуэль!', text: txt + '. Сможете побить?',
+                actions: [['Принять вызов', () => { switchTab('play'); acceptChallenge(r.id); }, 'btn-dark'], ['Позже']] });
+            } else {
+              sysNotify('⚔️ Вас вызвали на дуэль', `Ждут ответа: ${nw.length}`, 'cmany');
+              toast({ key: 'cmany', tone: 'duel', icon: '⚔️', title: 'Вас вызвали на дуэль!', text: `Вызовов, ждущих ответа: ${rows.length}.`, actions: [['Открыть', () => openMyTab('play'), 'btn-dark'], ['Позже']] });
+            }
+          }
+        }
+        lsSet(nkey('notified'), [...told].slice(-300));
+        if (sound) beep(sound);
+        updateAttention();
+      } catch (e) { console.warn('inbox', e); }
+      finally { inboxBusy = false; if (inboxAgain) { inboxAgain = false; checkInbox(); } }
+    }
+
+    // ===== НОВЫЕ ИГРЫ =====
+    // Движок игры: GE[id](v) → функция остановки. v = { ov, box, set(bg, html), rnd(), prog(n), end(score) }
+    // В дуэли у всех игроков одинаковый rnd (по общему seed), поэтому цепочки/условия честные.
+    const mulberry32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    const GE = {};
+
+    GE.memory = v => {
+      const COL = ['#db2777', '#2563eb', '#f59e0b', '#10b981'], FQ = [262, 330, 392, 523], seq = [], timers = []; let pos = 0, accept = false, dead = false;
+      v.set('#18181b', `<div id="m-lv" style="font-size:28px;font-weight:700"></div><div id="m-st" style="font-size:13px;color:#a1a1aa;height:20px;margin:4px 0 14px"></div><div id="m-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;width:min(300px,80vw);margin:0 auto">${COL.map((c, i) => `<button type="button" data-i="${i}" style="aspect-ratio:1;border:none;border-radius:22px;background:${c};opacity:.45;cursor:pointer;transition:opacity .08s,transform .08s,filter .08s"></button>`).join('')}</div>`);
+      const q = s => v.box.querySelector(s), pads = [...v.box.querySelectorAll('#m-grid button')];
+      const T = (fn, ms) => timers.push(setTimeout(() => { if (!dead) fn(); }, ms));
+      const lit = (i, on) => { const p = pads[i]; p.style.opacity = on ? 1 : .45; p.style.transform = on ? 'scale(1.06)' : ''; p.style.filter = on ? 'brightness(1.3)' : ''; if (on) tone(FQ[i], .22, 'sine', .2); };
+      const round = () => {
+        accept = false; pos = 0; seq.push(Math.floor(v.rnd() * 4));
+        q('#m-lv').textContent = 'Раунд ' + seq.length; q('#m-st').textContent = 'Смотри и запоминай…';
+        const st = Math.max(240, 560 - seq.length * 25);
+        seq.forEach((n, k) => { T(() => lit(n, true), 700 + k * st); T(() => lit(n, false), 700 + k * st + st * .6); });
+        T(() => { accept = true; q('#m-st').textContent = 'Твой ход!'; }, 700 + seq.length * st);
+      };
+      pads.forEach((p, i) => p.addEventListener('pointerdown', e => {
+        e.preventDefault(); if (!accept || dead) return;
+        lit(i, true); T(() => lit(i, false), 160);
+        if (i !== seq[pos]) { accept = false; q('#m-st').textContent = 'Ошибка! Нужен был вот этот цвет'; pads[seq[pos]].style.opacity = 1; tone(110, .45, 'sawtooth', .12); T(() => v.end(seq.length - 1), 1200); return; }
+        if (++pos === seq.length) {
+          accept = false; v.prog(seq.length); q('#m-st').textContent = 'Верно! ✓';
+          if (seq.length >= 30) T(() => v.end(30), 600); else T(round, 800);
+        }
+      }));
+      round();
+      return () => { dead = true; timers.forEach(clearTimeout); };
+    };
+
+    GE.stack = v => {
+      const W = Math.min(300, Math.round(innerWidth * .8)), H = 24, VH = Math.max(220, Math.min(360, innerHeight - 190)), BASE = Math.round(W * .6), t0 = performance.now(), timers = [];
+      v.set('#18181b', `<div style="font-size:13px;color:#a1a1aa">Тапни, когда блок над башней</div><div id="s-sc" style="font-size:44px;font-weight:700;line-height:1.1">0</div><div id="s-msg" style="height:20px;font-size:13px;color:#fbbf24"></div><div style="position:relative;width:${W}px;height:${VH}px;margin:0 auto;overflow:hidden;border-radius:16px;background:#27272a"><div id="s-w" style="position:absolute;left:0;right:0;bottom:0;height:0;transition:transform .25s"></div></div>`);
+      const world = v.box.querySelector('#s-w'), sc = v.box.querySelector('#s-sc'), msg = v.box.querySelector('#s-msg');
+      const blocks = [{ x: (W - BASE) / 2, w: BASE }]; let cur, curEl, dead = false, over = false, perfect = 0, raf = 0, last = performance.now();
+      const mk = (i, x, w) => { const e = document.createElement('div'); e.style.cssText = `position:absolute;left:${x}px;bottom:${i * H}px;width:${w}px;height:${H - 2}px;border-radius:5px;background:hsl(${(i * 14 + 330) % 360} 80% 60%)`; world.appendChild(e); return e; };
+      const spawn = () => { const i = blocks.length, w = blocks[i - 1].w, left = i % 2; cur = { x: left ? W - w : 0, w, dir: left ? -1 : 1 }; curEl = mk(i, cur.x, w); world.style.transform = `translateY(${Math.max(0, i - Math.min(8, Math.floor(VH / H) - 4)) * H}px)`; };
+      mk(0, blocks[0].x, BASE); spawn();
+      const tap = () => {
+        if (dead || over || performance.now() - t0 < 450) return;
+        const top = blocks[blocks.length - 1], l = Math.max(cur.x, top.x), r = Math.min(cur.x + cur.w, top.x + top.w), i = blocks.length;
+        if (r - l <= 0) { over = true; curEl.style.transition = 'transform .6s,opacity .6s'; curEl.style.transform = 'translateY(240px) rotate(8deg)'; curEl.style.opacity = 0; msg.textContent = 'Мимо!'; tone(120, .4, 'sawtooth', .12); timers.push(setTimeout(() => v.end(i - 1), 800)); return; }
+        let nx = l, nw = r - l;
+        if (Math.abs(cur.x - top.x) < 5) {
+          nx = top.x; nw = top.w; perfect++; msg.textContent = perfect > 1 ? `Идеально ×${perfect}!` : 'Идеально!'; tone(660 + perfect * 60, .12, 'triangle');
+          if (perfect >= 3) { const g = Math.min(BASE, nw + 8) - nw; nw += g; nx = Math.max(0, Math.min(W - nw, nx - g / 2)); } // серия идеальных тапов расширяет блок
+        } else {
+          perfect = 0; msg.textContent = ''; tone(330, .08, 'triangle');
+          const cut = document.createElement('div');
+          cut.style.cssText = `position:absolute;left:${cur.x < top.x ? cur.x : r}px;bottom:${i * H}px;width:${cur.w - nw}px;height:${H - 2}px;border-radius:5px;background:${curEl.style.background};transition:transform .6s,opacity .6s`;
+          world.appendChild(cut); requestAnimationFrame(() => { cut.style.transform = 'translateY(240px)'; cut.style.opacity = 0; }); timers.push(setTimeout(() => cut.remove(), 700));
+        }
+        curEl.style.left = nx + 'px'; curEl.style.width = nw + 'px'; blocks.push({ x: nx, w: nw });
+        const score = blocks.length - 1; sc.textContent = score; v.prog(score);
+        if (score >= 100) return v.end(score);
+        spawn();
+      };
+      const frame = t => {
+        if (dead) return; const dt = Math.min(.05, (t - last) / 1000); last = t;
+        if (!over) { cur.x += cur.dir * Math.min(130 + (blocks.length - 1) * 9, 400) * dt; if (cur.x <= 0) { cur.x = 0; cur.dir = 1; } else if (cur.x + cur.w >= W) { cur.x = W - cur.w; cur.dir = -1; } curEl.style.left = cur.x + 'px'; }
+        raf = requestAnimationFrame(frame);
+      };
+      raf = requestAnimationFrame(frame);
+      const down = e => { if (e.target.closest && e.target.closest('button')) return; e.preventDefault(); tap(); };
+      const key = e => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); tap(); } };
+      v.ov.addEventListener('pointerdown', down); document.addEventListener('keydown', key);
+      return () => { dead = true; cancelAnimationFrame(raf); timers.forEach(clearTimeout); v.ov.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key); };
+    };
+
+    // живая дуэль в играх-движках: все играют одновременно, результат уходит как 'fin', ход соперников виден в HUD
+    function engineDuel() {
+      const gen = D.gen, unit = GAMES[D.game][2]; let c = 3; D.ov.onclick = null; drawHud();
+      const tick = () => {
+        if (!D || D.gen !== gen) return;
+        if (c > 0) { dset('#18181b', dbig(c) + dsub(DUELS[D.game][1])); c--; D.timers.push(setTimeout(tick, 1000)); return; }
+        D.stop = GE[D.game]({
+          ov: D.ov, box: D.box, set: dset, rnd: mulberry32(gen),
+          prog: n => { D.prog[D.me] = n; dsend({ t: 'prog', id: D.me, n, gen }); drawHud(); },
+          end: s => { if (!D || D.gen !== gen || D.mydone) return; D.mydone = true; D.stop?.(); D.stop = null; D.prog[D.me] = s; dsend({ t: 'fin', id: D.me, n: s, gen }); dset('#18181b', dbig(s + ' ' + unit) + dsub('Ждём остальных…')); }
+        });
+      };
+      tick();
+      if (D.host) D.timers.push(setTimeout(() => { if (!D || D.gen !== gen || D.over) return; D.ids.forEach(id => { if (D.fin[id] == null) dsend({ t: 'fin', id, n: D.prog[id] || 0, gen }); }); }, 150000));
+    }
+    function drawHud() {
+      if (!D) return;
+      if (!GE[D.game] || D.state !== 'play' || D.over) { D.hud?.remove(); D.hud = null; return; }
+      if (!D.hud) { D.hud = document.createElement('div'); D.hud.style.cssText = 'position:absolute;top:14px;left:14px;font-size:12px;text-align:left;color:#d4d4d8;pointer-events:none;z-index:2'; D.ov.appendChild(D.hud); }
+      D.hud.innerHTML = D.ids.map(id => `<div>${id === D.me ? '⭐ ' : ''}@${nmOf(id)} · <b>${D.fin[id] ?? D.prog[id] ?? 0}</b>${D.fin[id] != null ? ' ✓' : ''}</div>`).join('');
+    }
+
     // ===== ЖИВЫЕ ДУЭЛИ (Supabase Realtime) =====
-    const DUELS = { reaction: ['⚡ Реакция', '3 раунда, быстрейший в раунде получает очко'], clicker: ['👆 Гонка кликов', '10 секунд, побеждает тот, кто кликнул больше'] };
+    const DUELS = { reaction: ['⚡ Реакция', '3 раунда, быстрейший в раунде получает очко'], clicker: ['👆 Гонка кликов', '10 секунд, побеждает тот, кто кликнул больше', 'кликов'],
+      memory: ['🧠 Запомни ход', 'у всех одна и та же цепочка, побеждает тот, кто дойдёт дальше', 'раундов'], stack: ['🏗️ Башня', 'у каждого своя башня, побеждает самая высокая', 'этажей'] };
     const OVCSS = 'position:fixed;inset:0;z-index:100;background:#18181b;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;user-select:none;touch-action:manipulation;overflow-y:auto';
     let lobby = null, ONLINE = {}, D = null;
     const myName = () => currentProfile?.username || 'игрок';
@@ -906,11 +1233,10 @@ async function parseArchive(zip, prevFollowers, hintUser) {
     }
     function showInvite(p) {
       if (!/^[A-Z0-9]{5}$/.test(p.room || '')) return;
-      const t = document.createElement('div');
-      t.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:120;background:#18181b;color:#fff;border-radius:14px;padding:12px 16px;font-size:13px;display:flex;gap:10px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.25)';
-      t.innerHTML = `<span>@${esc(p.from)} зовёт на дуэль: ${esc(DUELS[p.game]?.[0] || '')}</span><button class="btn-rose-light" style="padding:4px 10px">Принять</button><button class="btn-light" style="padding:4px 10px">✕</button>`;
-      const [ok, no] = t.querySelectorAll('button'); ok.onclick = () => { t.remove(); joinDuel(p.room); }; no.onclick = () => t.remove();
-      document.body.appendChild(t); setTimeout(() => t.remove(), 40000);
+      const g = DUELS[p.game]?.[0] || '';
+      beep('duel'); sysNotify('⚔️ Вызов на дуэль', `@${p.from} зовёт: ${g}`, 'inv' + p.room);
+      toast({ key: 'inv' + p.room, tone: 'duel', icon: '⚔️', title: 'Вас вызвали на дуэль!', text: `@${p.from} зовёт вас сыграть: ${g}. Комната ${p.room}.`, ttl: 60000,
+        actions: [['Принять вызов', () => joinDuel(p.room), 'btn-dark'], ['Отклонить']] });
     }
     function createDuel(game) { joinDuel(Array.from(crypto.getRandomValues(new Uint8Array(5)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join(''), game); }
     function joinDuel(code, game) {
@@ -936,7 +1262,7 @@ async function parseArchive(zip, prevFollowers, hintUser) {
     }
     function leaveDuel() {
       if (!D) return;
-      D.timers.forEach(clearTimeout); clearInterval(D.iv);
+      D.timers.forEach(clearTimeout); clearInterval(D.iv); D.stop?.();
       try { db.removeChannel(D.ch); } catch (_) {}
       D.ov.remove(); D = null; if (curTab === 'play') tabPlay();
     }
@@ -950,7 +1276,10 @@ async function parseArchive(zip, prevFollowers, hintUser) {
         ${D.host && inv.length ? `<div style="margin-top:18px;font-size:12px;color:#a1a1aa">Позвать тех, кто онлайн:</div>${inv.map(([id, n]) => `<button class="btn-light" style="margin:4px 4px 0 0;padding:4px 10px;font-size:12px" onclick="duelInvite('${esc(id)}')">@${esc(n)}</button>`).join('')}` : ''}
         ${dsub('Код можно отправить другу: он введёт его во вкладке «Играть»')}`);
     }
-    function duelInvite(id) { lobby?.send({ type: 'broadcast', event: 'invite', payload: { to: id, room: D.code, game: D.game, from: myName() } }); alert('Приглашение отправлено'); }
+    function duelInvite(id) { 
+  lobby?.send({ type: 'broadcast', event: 'invite', payload: { to: id, room: D.code, game: D.game, from: myName() } }); 
+}
+
     function duelStart() {
       if (!D?.host || Object.keys(D.players).length < 2) return;
       dsend({ t: 'start', game: D.game, ids: Object.keys(D.players), names: D.players, gen: Date.now() });
@@ -959,12 +1288,12 @@ async function parseArchive(zip, prevFollowers, hintUser) {
       if (!D) return;
       if (p.t === 'start') {
         if (!p.ids.includes(D.me)) return dset('#18181b', dbig('Игра уже идёт') + dsub('Дождись следующей'));
-        D.timers.forEach(clearTimeout); clearInterval(D.iv); D.timers = [];
-        Object.assign(D, { state: 'play', gen: p.gen, game: p.game, ids: p.ids, names: p.names, round: 0, res: {}, closed: {}, wins: {}, tot: {}, prog: {}, fin: {}, over: false, left: null, n: 0, mydone: false });
-        if (D.game === 'clicker') clickRace(); else { D.ov.onclick = null; dset('#18181b', dbig('Приготовься…')); if (D.host) hostRound(1); }
+        D.timers.forEach(clearTimeout); clearInterval(D.iv); D.timers = []; D.stop?.(); D.hud?.remove();
+        Object.assign(D, { state: 'play', gen: p.gen, game: p.game, ids: p.ids, names: p.names, round: 0, res: {}, closed: {}, wins: {}, tot: {}, prog: {}, fin: {}, over: false, left: null, n: 0, mydone: false, stop: null, hud: null });
+        if (GE[D.game]) engineDuel(); else if (D.game === 'clicker') clickRace(); else { D.ov.onclick = null; dset('#18181b', dbig('Приготовься…')); if (D.host) hostRound(1); }
       } else if (D.state === 'play' && p.gen === D.gen) {
         if (p.t === 'round') playRound(p); else if (p.t === 'res') gotRes(p); else if (p.t === 'fin') gotFin(p);
-        else if (p.t === 'prog') { D.prog[p.id] = p.n; drawRace(); }
+        else if (p.t === 'prog') { D.prog[p.id] = p.n; drawRace(); drawHud(); }
       }
     }
     function hostRound(n) {
@@ -1020,13 +1349,13 @@ async function parseArchive(zip, prevFollowers, hintUser) {
       dset('#db2777', `<div style="font-size:72px;font-weight:700">${D.n}</div><div style="font-size:14px">Осталось <b>${D.left}</b> с</div><div style="margin-top:16px;min-width:240px;text-align:left">${D.ids.map(id => `<div style="font-size:12px;margin-top:6px">${id === D.me ? '⭐ ' : ''}@${nmOf(id)} · ${D.prog[id] || 0}<div style="height:6px;border-radius:3px;background:#fff;width:${Math.round((D.prog[id] || 0) / max * 100)}%"></div></div>`).join('')}</div>`);
     }
     function gotFin(p) {
-      if (D.fin[p.id] == null) { D.fin[p.id] = p.n; D.prog[p.id] = p.n; }
+      if (D.fin[p.id] == null) { D.fin[p.id] = p.n; D.prog[p.id] = p.n; } drawHud();
       if (D.over || Object.keys(D.fin).length < D.ids.length) return;
       const rank = [...D.ids].sort((a, b) => D.fin[b] - D.fin[a]);
-      showFinal(rank.map(id => [id, D.fin[id] + ' кликов']), D.fin[rank[0]] === D.fin[rank[1]]);
+      showFinal(rank.map(id => [id, D.fin[id] + ' ' + (DUELS[D.game]?.[2] || 'кликов')]), D.fin[rank[0]] === D.fin[rank[1]]);
     }
     function showFinal(rank, tie) {
-      D.over = true; D.state = 'over'; D.ov.onclick = null; clearInterval(D.iv);
+      D.over = true; D.state = 'over'; D.ov.onclick = null; clearInterval(D.iv); D.stop?.(); D.stop = null; D.hud?.remove(); D.hud = null;
       const medals = ['🥇', '🥈', '🥉'], win = rank[0][0];
       if (!tie && win === D.me) db.from('game_scores').insert({ kind: 'duel_win', game: D.game, score: 1 }).then(() => {});
       dset('#18181b', dbig(tie ? 'Ничья!' : win === D.me ? '🏆 Ты победил!' : 'Победил @' + nmOf(win)) + `<div style="margin:14px 0;min-width:240px;text-align:left">${rank.map(([id, t], i) => `<div class="tip" style="border-color:#3f3f46">${medals[i]} ${id === D.me ? '⭐ ' : ''}@${nmOf(id)} <small style="color:#a1a1aa;margin-left:6px">${t}</small></div>`).join('')}</div>`
@@ -1035,11 +1364,16 @@ async function parseArchive(zip, prevFollowers, hintUser) {
     function playDaily(game) {
       runGame(game, async score => { const { error } = await db.from('game_scores').insert({ kind: 'daily', game, score }); if (error) throw error; tabPlay(); });
     }
-    function rematch(id) {
-      const c = MYC.find(x => x.id === id); if (!c) return;
-      const opp = c.from_id === currentUser.id ? c.to_id : c.from_id;
-      runGame(c.game, async score => { const { error } = await db.from('challenges').insert({ game: c.game, to_id: opp, from_score: score }); if (error) throw error; tabPlay(); });
+        async function rematch(id) {
+      const { data: r, error } = await db.from('game_requests').select('*').eq('id', id).single();
+      if (error || !r) return alert('Запрос не найден');
+      runGame(r.game, async score => {
+        const { error: e } = await db.from('game_requests').update({ status: 'done', receiver_score: score }).eq('id', id);
+        if (e) throw e;
+        if (curTab === 'requests') tabRequests(); else refreshReqCount();
+      });
     }
+
 
     // ===== ЗАЯВКИ НА РЕГИСТРАЦИЮ =====
     const RST = { pending: ['На рассмотрении', '#b45309', '#fffbeb'], approved: ['Одобрена', '#047857', '#ecfdf5'], rejected: ['Отклонена', '#be123c', '#fff1f2'] };
@@ -1133,6 +1467,7 @@ async function parseArchive(zip, prevFollowers, hintUser) {
     function compat() { const n = document.getElementById('compat-name').value.trim().toLowerCase(); if (n) document.getElementById('compat-res').textContent = (40 + hash(n + guestUser) % 61) + '% совместимости 💞'; }
     async function pushVibe() { if (currentVisitId) await db.from('guest_visits').update({ vibe_reaction: [guestVibe || 'Без реакции', guestRating ? '⭐' + guestRating : ''].filter(Boolean).join(' · ') }).eq('id', currentVisitId); }
     async function rate(n, btn) { guestRating = n; document.querySelectorAll('.rate-btn').forEach(b => b.style.background = ''); btn.style.background = '#fecdd3'; await pushVibe(); }
+    
   </script>
 </body>
 </html>
