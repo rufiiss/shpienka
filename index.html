@@ -906,7 +906,8 @@ if (insErr) throw insErr;
 
     // ===== ИГРЫ И ПОДМИГИВАНИЯ =====
     const GAMES = { reaction: ['⚡ Реакция', '3 попытки, среднее время, меньше — лучше', 'мс', true], clicker: ['👆 Кликер', 'клики за 10 секунд, больше — лучше', 'клик.'],
-      memory: ['🧠 Запомни ход', 'повторяй всё более длинную цепочку цветов, очки — пройденные раунды', 'раунд.'], stack: ['🏗️ Башня', 'тапай, когда блок над башней: точнее — выше, очки — этажи', 'этаж.'] };
+      memory: ['🧠 Запомни ход', 'повторяй всё более длинную цепочку цветов, очки — пройденные раунды', 'раунд.'], stack: ['🏗️ Башня', 'тапай, когда блок над башней: точнее — выше, очки — этажи', 'этаж.'],
+      whack: ['🎯 Ловец', '20 секунд: бей мишени, комбо даёт бонус, бомбы не трогай', 'очк.'], math: ['🔢 Блиц-счёт', '30 секунд: решай примеры, ошибка отнимает 3 секунды', 'отв.'] };
     const outcome = (c, me) => { if (c.status !== 'done') return null; const a = c.from_score, b = c.to_score; if (a === b) return 'draw'; const fw = GAMES[c.game]?.[3] ? a < b : a > b; return fw === (c.from_id === me) ? 'win' : 'lose'; };
     async function loadPlay() {
       const me = currentUser.id, f = `from_id.eq.${me},to_id.eq.${me}`;
@@ -1294,6 +1295,58 @@ if (insErr) throw insErr;
       return () => { dead = true; cancelAnimationFrame(raf); timers.forEach(clearTimeout); v.ov.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key); };
     };
 
+    GE.whack = v => {
+      const timers = [], cell = Array(9).fill(null); let score = 0, combo = 0, left = 20, dead = false, over = false, iv = 0, uid = 0; const t0 = performance.now();
+      v.set('#18181b', `<div style="display:flex;justify-content:space-between;width:min(300px,80vw);margin:0 auto;font-size:14px"><span>Очки: <b id="w-sc">0</b></span><span>Комбо: <b id="w-cb">0</b></span><span>⏱ <b id="w-t">20</b></span></div><div id="w-grid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:min(300px,80vw);margin:14px auto 0">${Array.from({ length: 9 }, (_, i) => `<button type="button" data-i="${i}" style="aspect-ratio:1;border:none;border-radius:18px;background:#27272a;font-size:34px;cursor:pointer"></button>`).join('')}</div><div id="w-msg" style="height:20px;margin-top:10px;font-size:13px;color:#fbbf24"></div>`);
+      const q = s => v.box.querySelector(s), btns = [...v.box.querySelectorAll('#w-grid button')], T = (fn, ms) => timers.push(setTimeout(() => { if (!dead) fn(); }, ms));
+      const ui = () => { q('#w-sc').textContent = score; q('#w-cb').textContent = combo; q('#w-t').textContent = left; };
+      const clear = i => { cell[i] = null; btns[i].textContent = ''; btns[i].style.background = '#27272a'; };
+      const show = (i, type, life) => { const tok = ++uid; cell[i] = { type, tok }; btns[i].textContent = type === 'bomb' ? '💣' : type === 'gold' ? '⭐' : '🎯'; btns[i].style.background = type === 'bomb' ? '#7f1d1d' : type === 'gold' ? '#b45309' : '#db2777';
+        T(() => { if (cell[i] && cell[i].tok === tok) { if (type !== 'bomb') { combo = 0; ui(); } clear(i); } }, life); };
+      const spawn = () => {
+        if (over) return; const el = (performance.now() - t0) / 1000, i = Math.floor(v.rnd() * 9), r = v.rnd();   // rnd расходуется всегда одинаково → у всех игроков одни и те же мишени
+        if (!cell[i]) show(i, r < .18 ? 'bomb' : r < .26 ? 'gold' : 'target', Math.max(550, 1100 - el * 25));
+        T(spawn, Math.max(320, 700 - el * 18));
+      };
+      btns.forEach((b, i) => b.addEventListener('pointerdown', e => {
+        e.preventDefault(); if (dead || over) return; const c = cell[i];
+        if (!c) { combo = 0; ui(); return; }
+        clear(i);
+        if (c.type === 'bomb') { score = Math.max(0, score - 3); combo = 0; q('#w-msg').textContent = 'Бомба! −3'; tone(110, .25, 'sawtooth', .12); }
+        else { score += c.type === 'gold' ? 5 : 1 + Math.floor(combo / 5); combo++; q('#w-msg').textContent = c.type === 'gold' ? 'Золото! +5' : combo >= 5 ? `Комбо ×${1 + Math.floor(combo / 5)}!` : ''; tone(520 + Math.min(combo, 12) * 40, .07, 'triangle'); }
+        ui(); v.prog(score);
+      }));
+      iv = setInterval(() => { if (dead) return; left--; ui(); if (left <= 0) { over = true; clearInterval(iv); btns.forEach((_, i) => clear(i)); T(() => v.end(score), 400); } }, 1000);
+      T(spawn, 500);
+      return () => { dead = true; clearInterval(iv); timers.forEach(clearTimeout); };
+    };
+
+    GE.math = v => {
+      const DUR = 30000, timers = [], t0 = performance.now(); let score = 0, streak = 0, qi = 0, ans = 0, penalty = 0, dead = false, over = false, iv = 0;
+      v.set('#18181b', `<div style="display:flex;justify-content:space-between;width:min(300px,80vw);margin:0 auto;font-size:14px"><span>Верно: <b id="q-sc">0</b></span><span>🔥 <b id="q-st">0</b></span><span>⏱ <b id="q-t">30</b></span></div><div id="q-ex" style="font-size:44px;font-weight:700;margin:22px 0 18px;min-height:56px"></div><div id="q-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;width:min(300px,80vw);margin:0 auto">${[0, 1, 2, 3].map(i => `<button type="button" data-i="${i}" style="padding:18px 0;border:none;border-radius:16px;background:#3f3f46;color:#fff;font:700 22px Inter,sans-serif;cursor:pointer"></button>`).join('')}</div><div id="q-msg" style="height:20px;margin-top:12px;font-size:13px;color:#fbbf24"></div>`);
+      const q = s => v.box.querySelector(s), btns = [...v.box.querySelectorAll('#q-grid button')], rl = () => Math.max(0, DUR - penalty - (performance.now() - t0));
+      const ui = () => { q('#q-sc').textContent = score; q('#q-st').textContent = streak; q('#q-t').textContent = Math.ceil(rl() / 1000); };
+      const next = () => {
+        const m = 10 + qi * 3, o = v.rnd(); let a = 2 + Math.floor(v.rnd() * m), b = 2 + Math.floor(v.rnd() * m), op;
+        if (o < .4) { op = '+'; ans = a + b; } else if (o < .7) { if (b > a) [a, b] = [b, a]; op = '−'; ans = a - b; } else { a = 2 + Math.floor(v.rnd() * Math.min(12, 4 + qi)); b = 2 + Math.floor(v.rnd() * 9); op = '×'; ans = a * b; }
+        const opts = [ans], D = [1, -1, 2, -2, 3, -3, 10, -10]; let g = 0;
+        while (opts.length < 4 && g++ < 60) { const x = ans + D[Math.floor(v.rnd() * D.length)]; if (x >= 0 && !opts.includes(x)) opts.push(x); }
+        for (let k = 1; opts.length < 4; k++) if (!opts.includes(ans + 10 + k)) opts.push(ans + 10 + k);
+        for (let i = 3; i > 0; i--) { const j = Math.floor(v.rnd() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
+        q('#q-ex').textContent = `${a} ${op} ${b}`; btns.forEach((b, i) => { b.textContent = opts[i]; }); qi++;
+      };
+      const finish = () => { if (over) return; over = true; clearInterval(iv); ui(); q('#q-ex').textContent = 'Время!'; timers.push(setTimeout(() => { if (!dead) v.end(score); }, 400)); };
+      btns.forEach(b => b.addEventListener('pointerdown', e => {
+        e.preventDefault(); if (dead || over) return;
+        if (+b.textContent === ans) { score++; streak++; q('#q-msg').textContent = streak >= 3 ? `Серия ${streak}!` : ''; tone(600 + Math.min(streak, 10) * 40, .08, 'triangle'); v.prog(score); }
+        else { streak = 0; penalty += 3000; q('#q-msg').textContent = `✗ Было ${ans}. −3 с`; tone(120, .25, 'sawtooth', .12); }
+        ui(); if (rl() <= 0) finish(); else next();
+      }));
+      iv = setInterval(() => { if (dead) return; ui(); if (rl() <= 0) finish(); }, 200);
+      next(); ui();
+      return () => { dead = true; clearInterval(iv); timers.forEach(clearTimeout); };
+    };
+
     // живая дуэль в играх-движках: все играют одновременно, результат уходит как 'fin', ход соперников виден в HUD
     function engineDuel() {
       const gen = D.gen, unit = GAMES[D.game][2]; let c = 3; D.ov.onclick = null; drawHud();
@@ -1318,7 +1371,8 @@ if (insErr) throw insErr;
 
     // ===== ЖИВЫЕ ДУЭЛИ (Supabase Realtime) =====
     const DUELS = { reaction: ['⚡ Реакция', '3 раунда, быстрейший в раунде получает очко'], clicker: ['👆 Гонка кликов', '10 секунд, побеждает тот, кто кликнул больше', 'кликов'],
-      memory: ['🧠 Запомни ход', 'у всех одна и та же цепочка, побеждает тот, кто дойдёт дальше', 'раундов'], stack: ['🏗️ Башня', 'у каждого своя башня, побеждает самая высокая', 'этажей'] };
+      memory: ['🧠 Запомни ход', 'у всех одна и та же цепочка, побеждает тот, кто дойдёт дальше', 'раундов'], stack: ['🏗️ Башня', 'у каждого своя башня, побеждает самая высокая', 'этажей'],
+      whack: ['🎯 Ловец', '20 секунд, у всех одинаковые мишени, побеждает больше очков', 'очков'], math: ['🔢 Блиц-счёт', '30 секунд, у всех одинаковые примеры, побеждает больше верных ответов', 'ответов'] };
     const OVCSS = 'position:fixed;inset:0;z-index:100;background:#18181b;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;user-select:none;touch-action:manipulation;overflow-y:auto';
     let lobby = null, ONLINE = {}, D = null;
     const myName = () => currentProfile?.username || 'игрок';
