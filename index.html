@@ -315,7 +315,7 @@
         if (guestProf) loggedInGuestUsername = '@' + guestProf.username;
       }
 
-     const { data: profile } = await db.from('profiles').select('id').eq('username', username).maybeSingle();
+      const { data: profile } = await db.from('profiles').select('id').eq('username', username).maybeSingle();
       if (!profile) {
         document.getElementById('guest-target-name').textContent = 'Пользователь не найден';
         return;
@@ -352,7 +352,7 @@
       const text = document.getElementById('anon-text').value.trim().slice(0, 500);
       const hint = document.getElementById('anon-hint').value;
 
-      await db.from('anonymous_messages').insert({
+      const { error } = await db.from('anonymous_messages').insert({
         owner_id: guestTargetOwnerId,
         message_text: text,
         sender_hint: hint || 'Аноним',
@@ -361,8 +361,15 @@
         sender_ip: visitorIp
       });
 
-      e.target.reset();
       const status = document.getElementById('guest-status');
+      if (error) {
+        status.style.color = '#e11d48';
+        status.textContent = 'Ошибка отправки: ' + error.message;
+        status.classList.remove('hidden');
+        return;
+      }
+      status.style.color = '#059669';
+      e.target.reset();
       status.textContent = '✅ Послание доставлено!';
       status.classList.remove('hidden');
     }
@@ -410,11 +417,11 @@
       document.getElementById('btn-logout-nav').classList.remove('hidden');
       document.getElementById('dashboard-view').classList.remove('hidden');
 
-      let { data: profile, error } = await db.from('profiles').select('*').eq('id', user.id).maybeSingle();
+      let { data: profile } = await db.from('profiles').select('*').eq('id', user.id).maybeSingle();
       
       if (!profile) {
         const defaultUsername = user.email ? user.email.split('@')[0] : 'admin';
-        const { data: newProf, err: insErr } = await db.from('profiles').upsert({
+        const { data: newProf } = await db.from('profiles').upsert({
           id: user.id,
           username: defaultUsername,
           role: 'user'
@@ -448,7 +455,7 @@
     async function switchViewedUser(targetId) {
       activeOwnerId = targetId;
       const { data: p } = await db.from('profiles').select('username').eq('id', targetId).single();
-      await loadUserData(targetId, p.username);
+      await loadUserData(targetId, p?.username);
     }
 
     function toggleCreateUserModal(show) {
@@ -464,24 +471,21 @@
 
     async function handleCreateUser(e) {
       e.preventDefault();
-      const email = document.getElementById('new-user-email').value;
-      const username = document.getElementById('new-user-username').value;
+      const email = document.getElementById('new-user-email').value.trim();
+      const username = document.getElementById('new-user-username').value.trim().replace(/^@/, '').toLowerCase();
       const password = document.getElementById('new-user-password').value;
       const errEl = document.getElementById('create-user-error');
       errEl.classList.add('hidden');
 
-      // Создаем пользователя через Supabase Auth
       const { data, error } = await db.auth.signUp({ email, password });
       
       if (error) {
-        // Выводим точный текст ошибки от сервера на экран
         errEl.textContent = 'Ошибка Supabase: ' + error.message;
         errEl.classList.remove('hidden');
         return;
       }
 
       if (data.user) {
-        // Записываем профиль в таблицу profiles
         const { error: profileError } = await db.from('profiles').insert({
           id: data.user.id,
           username: username,
@@ -494,6 +498,7 @@
           return;
         }
 
+        await finishApprove();
         alert(`Пользователь @${username} успешно создан!`);
         toggleCreateUserModal(false);
         e.target.reset();
@@ -549,19 +554,24 @@ async function parseArchive(zip, prevFollowers, hintUser) {
   const pending = await people(/(pending_follow_requests|follow_requests_you've_received)\.json$/i);
   const closeFriends = (await people(/close_friends\.json$/)).map(x => x.username);
 
-  const fset = new Set(fol.map(f => f.u)), gset = new Set(fing), prev = new Set(prevFollowers || []);
+  const safeFol = Array.isArray(fol) ? fol : [];
+  const safeFing = Array.isArray(fing) ? fing : [];
+  const fset = new Set(safeFol.map(f => f && f.u).filter(Boolean));
+  const gset = new Set(safeFing.filter(Boolean));
+  const prev = new Set(Array.isArray(prevFollowers) ? prevFollowers.filter(Boolean) : []);
+
   const followMonths = {};
-  fol.forEach(f => {
+  safeFol.forEach(f => {
     if (!f.t) return;
     const k = new Date(f.t * 1000).toISOString().slice(0, 7); followMonths[k] = (followMonths[k] || 0) + 1;
     const y = yOf(f.t); if (okYear(y)) Yb(y).followers++;
   });
-  const mutual = fing.filter(u => fset.has(u)).length;
-  const notFollowingBack = fing.filter(u => !fset.has(u));
+  const mutual = safeFing.filter(u => fset.has(u)).length;
+  const notFollowingBack = safeFing.filter(u => !fset.has(u));
   const fans = [...fset].filter(u => !gset.has(u));
   const unfollowers = prev.size ? [...prev].filter(u => !fset.has(u)) : [];
   const newFollowers = prev.size ? [...fset].filter(u => !prev.has(u)) : [];
-  const oldestFollowers = fol.filter(f => f.t).sort((a, b) => a.t - b.t).slice(0, 15).map(f => ({ username: f.u, date: dateStr(f.t) }));
+  const oldestFollowers = safeFol.filter(f => f.t).sort((a, b) => a.t - b.t).slice(0, 15).map(f => ({ username: f.u, date: dateStr(f.t) }));
 
   // --- профиль ---
   const pu = (await all(/personal_information\/personal_information\.json$/))[0]?.profile_user?.[0]?.string_map_data || {};
@@ -658,22 +668,22 @@ async function parseArchive(zip, prevFollowers, hintUser) {
   Object.keys(Y).forEach(y => {
     const o = Y[y]; if (!(o.likes + o.comments + o.posts + o.stories + o.followers + o.sent)) return;
     wrapped[y] = { likes: o.likes, comments: o.comments, posts: o.posts, stories: o.stories, followers: o.followers, sent: o.sent, received: o.received, months: o.months, hours: o.hours, topLiked: topN(o.likeOwners, 5), topCommented: topN(o.cmOwners, 5), words: topN(o.words, 12), emoji: topN(o.emoji, 10) };
-});
-const withF = a => a.map(([u, n]) => [u, n, gset.has(u)]);
-return {
-v: 2,
-counts: { followers: fol.length, following: fing.length, mutual, messages: dm.sent + dm.received, posts: posts.length, stories: stories.length, likes: likes.length, comments: comments.length },
-profile: { bio },
-activity: { lastPostDays, stories30d },
-insights, followMonths, selfComments,
-notFollowingBack, fans, newFollowers, unfollowers, oldestFollowers,
-blockedUsers, pending, closeFriends,
-silentFollowers: [...fset].filter(u => !engaged.has(u)).slice(0, 500),
-cleanup: cleanupAll.slice(0, 100), cleanupTotal: cleanupAll.length,
-topLiked: withF(topN(likeOwners, 10)), topCommented: withF(topN(cmOwners, 10)), topStories: withF(topN(slOwners, 10)), topViewed: withF(topN(viewOwners, 10)),
-likeHours, likeWd, tags, myTags, dm, wrapped,
-_followers: [...fset]
-};
+  });
+  const withF = a => a.map(([u, n]) => [u, n, gset.has(u)]);
+  return {
+    v: 2,
+    counts: { followers: safeFol.length, following: safeFing.length, mutual, messages: dm.sent + dm.received, posts: posts.length, stories: stories.length, likes: likes.length, comments: comments.length },
+    profile: { bio },
+    activity: { lastPostDays, stories30d },
+    insights, followMonths, selfComments,
+    notFollowingBack, fans, newFollowers, unfollowers, oldestFollowers,
+    blockedUsers, pending, closeFriends,
+    silentFollowers: [...fset].filter(u => !engaged.has(u)).slice(0, 500),
+    cleanup: cleanupAll.slice(0, 100), cleanupTotal: cleanupAll.length,
+    topLiked: withF(topN(likeOwners, 10)), topCommented: withF(topN(cmOwners, 10)), topStories: withF(topN(slOwners, 10)), topViewed: withF(topN(viewOwners, 10)),
+    likeHours, likeWd, tags, myTags, dm, wrapped,
+    _followers: [...fset]
+  };
 }
 /*PARSER_END*/
 
@@ -845,7 +855,6 @@ _followers: [...fset]
       try {
         const zip = await JSZip.loadAsync(file);
 
-        // Прошлый список подписчиков нужен только для отслеживания отписок; если не получилось — просто идём дальше
         stage = 'загрузка прошлого снимка';
         let prevFollowers = [];
         try {
@@ -857,7 +866,7 @@ _followers: [...fset]
         const summary = await parseArchive(zip, prevFollowers, currentProfile?.username);
 
         stage = 'сохранение в базу';
-        const { _followers, ...stats } = summary;   // список подписчиков хранится отдельной колонкой, в сводку его не дублируем
+        const { _followers, ...stats } = summary;
         const { error: insErr } = await db.from('ig_analytics').insert({ owner_id: activeOwnerId, followers_list: _followers || [], stats_summary: stats });
         if (insErr) throw insErr;
 
@@ -874,8 +883,6 @@ _followers: [...fset]
         alert(`Не удалось обработать архив (этап: ${stage}).\n${why}`);
       }
     }
-
-
 
     // ===== СТАРТОВАЯ =====
     function showHome() {
@@ -913,10 +920,18 @@ _followers: [...fset]
     }
 
     // ===== ИГРЫ И ПОДМИГИВАНИЯ =====
-    const GAMES = { reaction: ['⚡ Реакция', '3 попытки, среднее время, меньше — лучше', 'мс', true], clicker: ['👆 Кликер', 'клики за 10 секунд, больше — лучше', 'клик.'],
-      memory: ['🧠 Запомни ход', 'повторяй всё более длинную цепочку цветов, очки — пройденные раунды', 'раунд.'], stack: ['🏗️ Башня', 'тапай, когда блок над башней: точнее — выше, очки — этажи', 'этаж.'],
-      whack: ['🎯 Ловец', '20 секунд: бей мишени, комбо даёт бонус, бомбы не трогай', 'очк.'], math: ['🔢 Блиц-счёт', '30 секунд: решай примеры, ошибка отнимает 3 секунды', 'отв.'],
-      swarm: ['🧛 Рой', '75 секунд выживания: беги, кроши рой, собирай кристаллы и прокачивай героя', 'очк.'], brick: ['🧱 Неон-брейк', '90 секунд арканоида: бонусы, лазер, мультишар, комбо множит очки', 'очк.'] };
+    const GAMES = {
+      reaction: ['⚡ Реакция', '3 попытки, среднее время, меньше — лучше', 'мс', true],
+      clicker: ['👆 Кликер', 'клики за 10 секунд, больше — лучше', 'клик.'],
+      memory: ['🧠 Запомни ход', 'повторяй всё более длинную цепочку цветов, очки — пройденные раунды', 'раунд.'],
+      stack: ['🏗️ Башня', 'тапай, когда блок над башней: точнее — выше, очки — этажи', 'этаж.'],
+      whack: ['🎯 Ловец', '20 секунд: бей мишени, комбо даёт бонус, бомбы не трогай', 'очк.'],
+      math: ['🔢 Блиц-счёт', '30 секунд: решай примеры, ошибка отнимает 3 секунды', 'отв.'],
+      swarm: ['🧛 Рой', '75 секунд выживания: беги, кроши рой, собирай кристаллы и прокачивай героя', 'очк.'],
+      brick: ['🧱 Неон-брейк', '90 секунд арканоида: бонусы, лазер, мультишар, комбо множит очки', 'очк.'],
+      rush: ['🌆 Неон-забег', '60 секунд 3D-бега: свайпы, прыжки, подкаты, монеты', 'очк.'],
+      swing: ['🕸️ Паутина', '60 секунд качелей над лавой: цепляйся, раскачивайся, лови звёзды', 'очк.']
+    };
     const outcome = (c, me) => { if (c.status !== 'done') return null; const a = c.from_score, b = c.to_score; if (a === b) return 'draw'; const fw = GAMES[c.game]?.[3] ? a < b : a > b; return fw === (c.from_id === me) ? 'win' : 'lose'; };
     async function loadPlay() {
       const me = currentUser.id, f = `from_id.eq.${me},to_id.eq.${me}`;
@@ -994,9 +1009,7 @@ _followers: [...fset]
       }
     }
 
-
     // ===== ГЕОЛОКАЦИЯ: карта друзей (только по явному согласию) =====
-    // Человек сам включает показ и сам выбирает, кто его видит. Права проверяет БД (RLS), админ чужие точки не видит.
     let MAP = null, MARK = {}, mapIv = 0, mapCh = null, LOC = [], MYSH = new Set(), INSH = new Set(), geoWatch = null, geoLast = { t: 0, lat: 0, lng: 0 }, geoErr = '', MYPOS = null, GEOERR = null;
     const geoOn = () => geoWatch != null;
     const gdist = (a, b) => { const R = 6371e3, r = x => x * Math.PI / 180, h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
@@ -1107,7 +1120,6 @@ _followers: [...fset]
         o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + dur + .02);
       } catch (_) {}
     }
-    // браузеры разрешают звук только после первого касания — «разблокируем» его заранее
     ['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, () => tone(1, .01, 'sine', .0001), { once: true, passive: true }));
 
     // ===== УВЕДОМЛЕНИЯ =====
@@ -1133,7 +1145,6 @@ _followers: [...fset]
       return t;
     }
     const dismissToast = key => document.querySelectorAll('#toasts .toast').forEach(t => { if (t.dataset.key === key) t.remove(); });
-    // системное уведомление ОС — только когда вкладка не на виду
     function sysNotify(title, body, tag) {
       try {
         if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
@@ -1158,7 +1169,6 @@ _followers: [...fset]
     }
     document.addEventListener('visibilitychange', () => { updateAttention(); if (!document.hidden) checkInbox(); });
 
-    // кабинет текущего пользователя (админ мог переключиться на чужой)
     async function openMyTab(tab) {
       const me = currentUser.id;
       if (activeOwnerId !== me) { activeOwnerId = me; const sel = document.getElementById('admin-user-select'); if (sel) sel.value = me; await loadUserData(me, currentProfile?.username || 'user'); }
@@ -1192,7 +1202,7 @@ _followers: [...fset]
 
         if (!m.error) {
           const rows = m.data || []; let seen = lsGet(nkey('msgseen'), null);
-          if (seen == null) { seen = rows[0]?.created_at || new Date(0).toISOString(); lsSet(nkey('msgseen'), seen); } // старые письма считаем прочитанными
+          if (seen == null) { seen = rows[0]?.created_at || new Date(0).toISOString(); lsSet(nkey('msgseen'), seen); }
           const fresh = rows.filter(r => Date.parse(r.created_at) > Date.parse(seen)), nw = fresh.filter(r => !told.has('m' + r.id));
           unreadMsgs = fresh.length;
           if (nw.length) {
@@ -1234,8 +1244,6 @@ _followers: [...fset]
     }
 
     // ===== НОВЫЕ ИГРЫ =====
-    // Движок игры: GE[id](v) → функция остановки. v = { ov, box, set(bg, html), rnd(), prog(n), end(score) }
-    // В дуэли у всех игроков одинаковый rnd (по общему seed), поэтому цепочки/условия честные.
     const mulberry32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     const GE = {};
 
@@ -1280,7 +1288,7 @@ _followers: [...fset]
         let nx = l, nw = r - l;
         if (Math.abs(cur.x - top.x) < 5) {
           nx = top.x; nw = top.w; perfect++; msg.textContent = perfect > 1 ? `Идеально ×${perfect}!` : 'Идеально!'; tone(660 + perfect * 60, .12, 'triangle');
-          if (perfect >= 3) { const g = Math.min(BASE, nw + 8) - nw; nw += g; nx = Math.max(0, Math.min(W - nw, nx - g / 2)); } // серия идеальных тапов расширяет блок
+          if (perfect >= 3) { const g = Math.min(BASE, nw + 8) - nw; nw += g; nx = Math.max(0, Math.min(W - nw, nx - g / 2)); }
         } else {
           perfect = 0; msg.textContent = ''; tone(330, .08, 'triangle');
           const cut = document.createElement('div');
@@ -1313,7 +1321,7 @@ _followers: [...fset]
       const show = (i, type, life) => { const tok = ++uid; cell[i] = { type, tok }; btns[i].textContent = type === 'bomb' ? '💣' : type === 'gold' ? '⭐' : '🎯'; btns[i].style.background = type === 'bomb' ? '#7f1d1d' : type === 'gold' ? '#b45309' : '#db2777';
         T(() => { if (cell[i] && cell[i].tok === tok) { if (type !== 'bomb') { combo = 0; ui(); } clear(i); } }, life); };
       const spawn = () => {
-        if (over) return; const el = (performance.now() - t0) / 1000, i = Math.floor(v.rnd() * 9), r = v.rnd();   // rnd расходуется всегда одинаково → у всех игроков одни и те же мишени
+        if (over) return; const el = (performance.now() - t0) / 1000, i = Math.floor(v.rnd() * 9), r = v.rnd();
         if (!cell[i]) show(i, r < .18 ? 'bomb' : r < .26 ? 'gold' : 'target', Math.max(550, 1100 - el * 25));
         T(spawn, Math.max(320, 700 - el * 18));
       };
@@ -1357,8 +1365,6 @@ _followers: [...fset]
     };
 
     // ---------- 🧛 РОЙ: выживание с прокачкой ----------
-    // Герой бежит за пальцем, оружие бьёт само. Убитые враги роняют кристаллы, на каждом уровне выбираешь 1 из 3 улучшений.
-    // Волны и варианты улучшений идут от общего rnd → в дуэли у всех одинаковые.
     GE.swarm = v => {
       const W = Math.min(340, Math.round(innerWidth * .94)), H = Math.max(320, Math.min(540, innerHeight - 140)), DPR = Math.min(2, window.devicePixelRatio || 1), DUR = 75, FS = 1 / 60;
       v.set('#18181b', `<div style="position:relative;width:${W}px;height:${H}px;margin:0 auto;border-radius:16px;overflow:hidden;background:#0b0b10"><canvas id="sw-c" width="${Math.round(W * DPR)}" height="${Math.round(H * DPR)}" style="width:${W}px;height:${H}px;display:block;touch-action:none"></canvas><div id="sw-up" style="position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;gap:8px;padding:14px;background:rgba(9,9,11,.88);text-align:left"></div></div><div style="font-size:12px;color:#a1a1aa;margin-top:8px">Води пальцем — герой бежит. Клинки и выстрелы работают сами.</div>`);
@@ -1477,8 +1483,6 @@ _followers: [...fset]
     };
 
     // ---------- 🧱 НЕОН-БРЕЙК: арканоид с бонусами ----------
-    // Комбо без касания платформы умножает очки. Из кирпичей падают бонусы: ↔ широкая платформа, ✦ мультишар, ⚡ лазер, ♨ огненный шар (пробивает), ♥ жизнь.
-    // Уровни и бонусы заданы общим rnd → в дуэли у всех одинаковые.
     GE.brick = v => {
       const W = Math.min(340, Math.round(innerWidth * .94)), H = Math.max(360, Math.min(540, innerHeight - 140)), DPR = Math.min(2, window.devicePixelRatio || 1), DUR = 90, COLS = 8, BW = W / COLS, BH = 16, TOP = 54, PY = H - 30, R = 5, BASEW = 70;
       v.set('#18181b', `<div style="position:relative;width:${W}px;height:${H}px;margin:0 auto;border-radius:16px;overflow:hidden;background:#0b0b10"><canvas id="bk-c" width="${Math.round(W * DPR)}" height="${Math.round(H * DPR)}" style="width:${W}px;height:${H}px;display:block;touch-action:none"></canvas></div><div style="font-size:12px;color:#a1a1aa;margin-top:8px">Води пальцем — платформа едет. Тап — запуск шара.</div>`);
@@ -1595,7 +1599,130 @@ _followers: [...fset]
       return () => { dead = true; cancelAnimationFrame(raf); timers.forEach(clearTimeout); v.ov.removeEventListener('pointerdown', pd); document.removeEventListener('pointermove', pm); document.removeEventListener('keydown', kd); document.removeEventListener('keyup', ku); v.ov.style.touchAction = oldTA; };
     };
 
-    // живая дуэль в играх-движках: все играют одновременно, результат уходит как 'fin', ход соперников виден в HUD
+    // ---------- общие помощники для канвас-игр ----------
+    const gsize = h0 => [Math.min(340, Math.round(innerWidth * .94)), Math.max(h0, Math.min(540, innerHeight - 140))];
+    const mkCv = (v, W, H, hint) => {
+      const D = Math.min(2, window.devicePixelRatio || 1);
+      v.set('#18181b', `<canvas id="gc" width="${Math.round(W * D)}" height="${Math.round(H * D)}" style="width:${W}px;height:${H}px;display:block;margin:0 auto;border-radius:16px;touch-action:none"></canvas><div style="font-size:12px;color:#a1a1aa;margin-top:8px;max-width:${W}px">${hint}</div>`);
+      const cx = v.box.querySelector('#gc').getContext('2d'), ta = v.ov.style.touchAction; cx.scale(D, D); v.ov.style.touchAction = 'none';
+      return { cx, restore: () => { v.ov.style.touchAction = ta; } };
+    };
+    const gloop = fn => { let raf = 0, dead = false, last = performance.now(); const f = ts => { if (dead) return; const dt = Math.min(.033, (ts - last) / 1000); last = ts; fn(dt); raf = requestAnimationFrame(f); }; raf = requestAnimationFrame(f); return () => { dead = true; cancelAnimationFrame(raf); }; };
+
+    // ---------- 🌆 НЕОН-ЗАБЕГ: бесконечный бег в 3D по свайпам ----------
+    GE.rush = v => {
+      const [W, H] = gsize(380), { cx, restore } = mkCv(v, W, H, 'Свайп ← → — смена полосы, ↑ — прыжок, ↓ — подкат. Красное объезжай, оранжевое перепрыгни, фиолетовое проскочи подкатом.');
+      const HY = H * .3, PYY = H * .84, LW = W * .27, U = H * .15, K = .07, FAR = 70, DUR = 60, timers = [], BH = { bar: [0, 1.2], low: [0, .4], high: [.75, .5] };
+      let dist = 0, t = 0, lane = 0, lx = 0, jy = 0, jv = 0, sl = 0, hp = 3, inv = 0, coins = 0, over = false, nz = 16, os = [], shake = 0, flash = 0, lp = 0, msg = '', sw = null;
+      const proj = d => 1 / (1 + d * K), yAt = d => HY + (PYY - HY) * proj(d), score = () => Math.floor(dist) + coins * 10;
+      const row = () => {
+        const safe = Math.floor(v.rnd() * 3) - 1, kind = v.rnd(), r3 = v.rnd();
+        if (kind < .3) for (let i = 0; i < 4; i++) os.push({ z: nz + i * 2.5, l: safe, k: 'coin' });
+        else for (let l = -1; l <= 1; l++) { const k = l !== safe ? (r3 < .55 ? 'bar' : 'low') : r3 < .25 ? 'low' : r3 < .5 ? 'high' : null; if (k) os.push({ z: nz, l, k }); }
+        nz += 14;
+      };
+      const finish = win => { if (over) return; over = true; msg = win ? 'Финиш! +100' : 'Разбился'; if (!win) tone(110, .5, 'sawtooth', .14); timers.push(setTimeout(() => v.end(score() + (win ? 100 : 0)), 1000)); };
+      const act = a => {
+        if (over) return;
+        if (a === 'l') lane = Math.max(-1, lane - 1); else if (a === 'r') lane = Math.min(1, lane + 1);
+        else if (a === 'u' && jy === 0) { jv = 8.5; sl = 0; tone(500, .08, 'triangle', .08); }
+        else if (a === 'd') { sl = .6; if (jy > 0) jv = -12; }
+      };
+      const step = dt => {
+        t += dt; const sp = 14 + Math.min(14, t * .25); dist += sp * dt; inv = Math.max(0, inv - dt); shake = Math.max(0, shake - dt); flash = Math.max(0, flash - dt); sl = Math.max(0, sl - dt);
+        lx += (lane - lx) * Math.min(1, dt * 14);
+        if (jy > 0 || jv > 0) { jv -= 24 * dt; jy += jv * dt; if (jy <= 0) { jy = 0; jv = 0; } }
+        while (nz < dist + FAR) row();
+        for (const o of os) {
+          const d = o.z - dist; if (d > .5 || d < -.6 || o.done || Math.abs(lx - o.l) > .6) continue;
+          if (o.k === 'coin') { o.done = 1; coins++; tone(900 + coins % 8 * 60, .05, 'triangle', .07); continue; }
+          if ((o.k === 'bar' || (o.k === 'low' && jy < .45) || (o.k === 'high' && sl <= 0)) && inv <= 0) { o.done = 1; hp--; inv = 1.3; shake = .3; flash = .25; tone(110, .3, 'sawtooth', .13); if (hp <= 0) finish(false); }
+        }
+        os = os.filter(o => !o.done && o.z > dist - 3);
+        if (t - lp >= 1) { lp = t; v.prog(score()); }
+        if (!over && t >= DUR) finish(true);
+      };
+      const draw = () => {
+        const g = cx.createLinearGradient(0, 0, 0, HY); g.addColorStop(0, '#1e1b4b'); g.addColorStop(1, '#be185d'); cx.fillStyle = g; cx.fillRect(0, 0, W, HY);
+        cx.fillStyle = '#0b0b12'; cx.fillRect(0, HY, W, H - HY); cx.fillStyle = '#fbbf24'; cx.beginPath(); cx.arc(W / 2, HY, 28, Math.PI, 0); cx.fill();
+        cx.save(); if (shake > 0) cx.translate((Math.random() - .5) * 8, (Math.random() - .5) * 8);
+        const s0 = proj(-3), s1 = proj(FAR); cx.fillStyle = '#23232e'; cx.beginPath(); cx.moveTo(W / 2 - 1.5 * LW * s0, yAt(-3)); cx.lineTo(W / 2 - 1.5 * LW * s1, yAt(FAR)); cx.lineTo(W / 2 + 1.5 * LW * s1, yAt(FAR)); cx.lineTo(W / 2 + 1.5 * LW * s0, yAt(-3)); cx.fill();
+        cx.strokeStyle = '#e879f9'; cx.lineWidth = 2; for (const sd of [-1.5, 1.5]) { cx.beginPath(); cx.moveTo(W / 2 + sd * LW * s0, yAt(-3)); cx.lineTo(W / 2 + sd * LW * s1, yAt(FAR)); cx.stroke(); }
+        for (let z = Math.floor(dist / 6) * 6; z < dist + FAR; z += 6) for (const lx2 of [-.5, .5]) { const a = z - dist, b = a + 3, sa = proj(Math.max(a, -3)), sb = proj(b); if (b < -3) continue; cx.fillStyle = 'rgba(255,255,255,.55)'; cx.beginPath(); cx.moveTo(W / 2 + lx2 * LW * sa - 2 * sa, yAt(Math.max(a, -3))); cx.lineTo(W / 2 + lx2 * LW * sb - 2 * sb, yAt(b)); cx.lineTo(W / 2 + lx2 * LW * sb + 2 * sb, yAt(b)); cx.lineTo(W / 2 + lx2 * LW * sa + 2 * sa, yAt(Math.max(a, -3))); cx.fill(); }
+        for (const o of os.slice().sort((a, b) => b.z - a.z)) {
+          const d = o.z - dist; if (d < -3 || d > FAR) continue; const s = proj(d), y = yAt(d), x = W / 2 + o.l * LW * s, w = LW * .78 * s;
+          if (o.k === 'coin') { cx.fillStyle = '#fde047'; cx.beginPath(); cx.arc(x, y - .5 * U * s, 7 * s + 1, 0, 6.283); cx.fill(); continue; }
+          const [b, h] = BH[o.k]; cx.fillStyle = { bar: '#ef4444', low: '#f97316', high: '#a855f7' }[o.k]; cx.fillRect(x - w / 2, y - (b + h) * U * s, w, h * U * s);
+        }
+        const px = W / 2 + lx * LW, ph = sl > 0 ? .45 * U : U; cx.fillStyle = 'rgba(0,0,0,.4)'; cx.beginPath(); cx.ellipse(px, PYY + 2, 14, 4, 0, 0, 6.283); cx.fill();
+        if (!(inv > 0 && Math.floor(inv * 14) % 2)) { cx.fillStyle = '#34d399'; cx.fillRect(px - 11, PYY - jy * U - ph, 22, ph); cx.fillStyle = '#fff'; cx.fillRect(px - 6, PYY - jy * U - ph + 6, 4, 4); cx.fillRect(px + 2, PYY - jy * U - ph + 6, 4, 4); }
+        cx.restore();
+        if (flash > 0) { cx.fillStyle = `rgba(239,68,68,${flash * 1.2})`; cx.fillRect(0, 0, W, H); }
+        cx.font = '700 15px Inter, sans-serif'; cx.textBaseline = 'top'; cx.textAlign = 'left'; cx.fillStyle = '#f43f5e'; cx.fillText('♥'.repeat(Math.max(0, hp)), 8, 8);
+        cx.textAlign = 'center'; cx.fillStyle = '#fff'; cx.fillText(String(score()), W / 2, 8); cx.textAlign = 'right'; cx.fillText('⏱ ' + Math.max(0, Math.ceil(DUR - t)), W - 8, 8);
+        if (msg) { cx.font = '700 28px Inter, sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(msg, W / 2, H / 2); }
+      };
+      const stop = gloop(dt => { if (!over) step(dt); draw(); });
+      const pd = e => { if (e.target.closest && e.target.closest('button')) return; sw = { x: e.clientX, y: e.clientY }; };
+      const pm = e => { if (!sw) return; const dx = e.clientX - sw.x, dy = e.clientY - sw.y; if (Math.hypot(dx, dy) < 26) return; act(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'r' : 'l') : (dy < 0 ? 'u' : 'd')); sw = { x: e.clientX, y: e.clientY }; };
+      const pu = () => { sw = null; }, kd = e => { const m = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'u', KeyW: 'u', Space: 'u', ArrowDown: 'd', KeyS: 'd' }[e.code]; if (m) { e.preventDefault(); act(m); } };
+      v.ov.addEventListener('pointerdown', pd); document.addEventListener('pointermove', pm); document.addEventListener('pointerup', pu); document.addEventListener('keydown', kd);
+      return () => { stop(); timers.forEach(clearTimeout); v.ov.removeEventListener('pointerdown', pd); document.removeEventListener('pointermove', pm); document.removeEventListener('pointerup', pu); document.removeEventListener('keydown', kd); restore(); };
+    };
+
+    // ---------- 🕸️ ПАУТИНА: качели над лавой ----------
+    GE.swing = v => {
+      const [W, H] = gsize(360), { cx, restore } = mkCv(v, W, H, 'Держи палец — паутина цепляется за точку. Отпусти в нижней точке качка, чтобы улететь вперёд. Лава поднимается!');
+      const DUR = 60, G = 900, timers = [], p = { x: 60, y: H * .5, vx: 150, vy: -120 };
+      let an = [], nx = 150, rope = null, held = false, t = 0, over = false, stars = 0, trail = [], lp = 0, cam = 0, msg = '';
+      const lava = () => H - 20 - Math.min(120, t * 2.4), score = () => Math.floor(p.x / 10) + stars * 15;
+      const gen = () => { while (nx < cam + W * 2) { const y = 60 + v.rnd() * H * .3, s = v.rnd() < .45; an.push({ x: nx, y, s, got: false }); nx += 95 + v.rnd() * 60; } };
+      const attach = () => {
+        let b = null, bs = 1e9;
+        for (const a of an) { const dx = a.x - p.x, dy = p.y - a.y; if (dx < -30 || dy < 20 || Math.hypot(dx, dy) > 300) continue; const sc = Math.abs(dx - 80); if (sc < bs) { bs = sc; b = a; } }
+        if (b) { rope = { a: b, len: Math.hypot(b.x - p.x, b.y - p.y) }; tone(500, .06, 'triangle', .08); }
+      };
+      const finish = win => { if (over) return; over = true; msg = win ? 'Выжил! +100' : 'В лаву!'; if (!win) tone(110, .5, 'sawtooth', .14); timers.push(setTimeout(() => v.end(score() + (win ? 100 : 0)), 1000)); };
+      const step = dt => {
+        t += dt; if (held && !rope) attach();
+        p.vy += G * dt; if (!rope && p.vx < 140) p.vx += 220 * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        if (rope) {
+          const dx = p.x - rope.a.x, dy = p.y - rope.a.y, d = Math.hypot(dx, dy) || 1; rope.len = Math.max(70, rope.len - 40 * dt);
+          if (d > rope.len) { const ux = dx / d, uy = dy / d; p.x = rope.a.x + ux * rope.len; p.y = rope.a.y + uy * rope.len; const vr = p.vx * ux + p.vy * uy; if (vr > 0) { p.vx -= vr * ux; p.vy -= vr * uy; } }
+          if (p.x - rope.a.x > 170) rope = null;
+        }
+        if (p.y < 8) { p.y = 8; p.vy = Math.max(0, p.vy); }
+        const sp = Math.hypot(p.vx, p.vy); if (sp > 720) { p.vx *= 720 / sp; p.vy *= 720 / sp; }
+        cam = p.x - W * .3; gen(); an = an.filter(a => a.x > cam - 80);
+        for (const a of an) if (a.s && !a.got && Math.hypot(p.x - (a.x + 55), p.y - (a.y + 95)) < 20) { a.got = true; stars++; tone(900 + stars % 6 * 80, .08, 'triangle', .1); }
+        trail.push({ x: p.x, y: p.y }); if (trail.length > 16) trail.shift();
+        if (p.y + 8 > lava()) finish(false);
+        if (t - lp >= 1) { lp = t; v.prog(score()); }
+        if (!over && t >= DUR) finish(true);
+      };
+      const draw = () => {
+        const g = cx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0b1020'); g.addColorStop(1, '#2e1065'); cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+        cx.fillStyle = 'rgba(255,255,255,.35)'; for (let i = 0; i < 32; i++) { const k = .15 + (i % 3) * .1, x = (((i * 97 - cam * k) % W) + W) % W; cx.fillRect(x, (i * 53) % (H * .75), 2, 2); }
+        for (const a of an) { const x = a.x - cam; if (x < -30 || x > W + 30) continue; const on = rope && rope.a === a; cx.fillStyle = on ? '#fff' : '#60a5fa'; cx.beginPath(); cx.arc(x, a.y, on ? 8 : 6, 0, 6.283); cx.fill(); cx.strokeStyle = 'rgba(96,165,250,.35)'; cx.lineWidth = 2; cx.beginPath(); cx.arc(x, a.y, 12, 0, 6.283); cx.stroke();
+          if (a.s && !a.got) { const sx = x + 55, sy = a.y + 95; cx.fillStyle = '#fde047'; cx.beginPath(); cx.moveTo(sx, sy - 8); cx.lineTo(sx + 6, sy); cx.lineTo(sx, sy + 8); cx.lineTo(sx - 6, sy); cx.fill(); } }
+        trail.forEach((q, i) => { cx.fillStyle = `rgba(244,114,182,${i / 40})`; cx.beginPath(); cx.arc(q.x - cam, q.y, 2 + i / 4, 0, 6.283); cx.fill(); });
+        if (rope) { cx.strokeStyle = '#fff'; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(rope.a.x - cam, rope.a.y); cx.lineTo(p.x - cam, p.y); cx.stroke(); }
+        cx.fillStyle = '#f472b6'; cx.beginPath(); cx.arc(p.x - cam, p.y, 8, 0, 6.283); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 2; cx.stroke();
+        const L = cx.createLinearGradient(0, lava() - 10, 0, H); L.addColorStop(0, '#fb923c'); L.addColorStop(1, '#7f1d1d'); cx.fillStyle = L; cx.beginPath(); cx.moveTo(0, H);
+        for (let x = 0; x <= W; x += 8) cx.lineTo(x, lava() + Math.sin((x + cam) / 18 + t * 4) * 4); cx.lineTo(W, H); cx.fill();
+        cx.font = '700 16px Inter, sans-serif'; cx.textBaseline = 'top'; cx.textAlign = 'left'; cx.fillStyle = '#fff'; cx.fillText(String(score()), 8, 8); cx.textAlign = 'right'; cx.fillText('⏱ ' + Math.max(0, Math.ceil(DUR - t)), W - 8, 8);
+        cx.textAlign = 'center'; cx.fillStyle = '#fde047'; cx.fillText('★ ' + stars, W / 2, 8);
+        if (msg) { cx.font = '700 28px Inter, sans-serif'; cx.textBaseline = 'middle'; cx.fillStyle = '#fff'; cx.fillText(msg, W / 2, H / 2); }
+      };
+      const stop = gloop(dt => { if (!over) step(dt); draw(); });
+      const pd = e => { if (e.target.closest && e.target.closest('button')) return; held = true; }, pu = () => { held = false; rope = null; };
+      const kd = e => { if (e.code === 'Space') { e.preventDefault(); held = true; } }, ku = e => { if (e.code === 'Space') pu(); };
+      v.ov.addEventListener('pointerdown', pd); document.addEventListener('pointerup', pu); document.addEventListener('pointercancel', pu); document.addEventListener('keydown', kd); document.addEventListener('keyup', ku);
+      return () => { stop(); timers.forEach(clearTimeout); v.ov.removeEventListener('pointerdown', pd); document.removeEventListener('pointerup', pu); document.removeEventListener('pointercancel', pu); document.removeEventListener('keydown', kd); document.removeEventListener('keyup', ku); restore(); };
+    };
+
+    // живая дуэль в играх-движках
     function engineDuel() {
       const gen = D.gen, unit = GAMES[D.game][2]; let c = 3; D.ov.onclick = null; drawHud();
       const tick = () => {
@@ -1618,10 +1745,18 @@ _followers: [...fset]
     }
 
     // ===== ЖИВЫЕ ДУЭЛИ (Supabase Realtime) =====
-    const DUELS = { reaction: ['⚡ Реакция', '3 раунда, быстрейший в раунде получает очко'], clicker: ['👆 Гонка кликов', '10 секунд, побеждает тот, кто кликнул больше', 'кликов'],
-      memory: ['🧠 Запомни ход', 'у всех одна и та же цепочка, побеждает тот, кто дойдёт дальше', 'раундов'], stack: ['🏗️ Башня', 'у каждого своя башня, побеждает самая высокая', 'этажей'],
-      whack: ['🎯 Ловец', '20 секунд, у всех одинаковые мишени, побеждает больше очков', 'очков'], math: ['🔢 Блиц-счёт', '30 секунд, у всех одинаковые примеры, побеждает больше верных ответов', 'ответов'],
-      swarm: ['🧛 Рой', '75 секунд, у всех одинаковые волны и улучшения, побеждает больше очков', 'очков'], brick: ['🧱 Неон-брейк', '90 секунд, у всех одинаковые уровни и бонусы, побеждает больше очков', 'очков'] };
+    const DUELS = {
+      reaction: ['⚡ Реакция', '3 раунда, быстрейший в раунде получает очко'],
+      clicker: ['👆 Гонка кликов', '10 секунд, побеждает тот, кто кликнул больше', 'кликов'],
+      memory: ['🧠 Запомни ход', 'у всех одна и та же цепочка, побеждает тот, кто дойдёт дальше', 'раундов'],
+      stack: ['🏗️ Башня', 'у каждого своя башня, побеждает самая высокая', 'этажей'],
+      whack: ['🎯 Ловец', '20 секунд, у всех одинаковые мишени, побеждает больше очков', 'очков'],
+      math: ['🔢 Блиц-счёт', '30 секунд, у всех одинаковые примеры, побеждает больше верных ответов', 'ответов'],
+      swarm: ['🧛 Рой', '75 секунд, у всех одинаковые волны и улучшения, побеждает больше очков', 'очков'],
+      brick: ['🧱 Неон-брейк', '90 секунд, у всех одинаковые уровни и бонусы, побеждает больше очков', 'очков'],
+      rush: ['🌆 Неон-забег', '60 секунд, у всех одинаковая трасса, побеждает больше очков', 'очков'],
+      swing: ['🕸️ Паутина', '60 секунд, у всех одинаковые точки и звёзды, побеждает больше очков', 'очков']
+    };
     const OVCSS = 'position:fixed;inset:0;z-index:100;background:#18181b;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;user-select:none;touch-action:manipulation;overflow-y:auto';
     let lobby = null, ONLINE = {}, D = null;
     const myName = () => currentProfile?.username || 'игрок';
@@ -1687,8 +1822,8 @@ _followers: [...fset]
         ${dsub('Код можно отправить другу: он введёт его во вкладке «Играть»')}`);
     }
     function duelInvite(id) { 
-  lobby?.send({ type: 'broadcast', event: 'invite', payload: { to: id, room: D.code, game: D.game, from: myName() } }); 
-}
+      lobby?.send({ type: 'broadcast', event: 'invite', payload: { to: id, room: D.code, game: D.game, from: myName() } }); 
+    }
 
     function duelStart() {
       if (!D?.host || Object.keys(D.players).length < 2) return;
@@ -1774,16 +1909,16 @@ _followers: [...fset]
     function playDaily(game) {
       runGame(game, async score => { const { error } = await db.from('game_scores').insert({ kind: 'daily', game, score }); if (error) throw error; tabPlay(); });
     }
-        async function rematch(id) {
-      const { data: r, error } = await db.from('game_requests').select('*').eq('id', id).single();
-      if (error || !r) return alert('Запрос не найден');
-      runGame(r.game, async score => {
-        const { error: e } = await db.from('game_requests').update({ status: 'done', receiver_score: score }).eq('id', id);
-        if (e) throw e;
-        if (curTab === 'requests') tabRequests(); else refreshReqCount();
+    async function rematch(id) {
+      const c = MYC.find(x => String(x.id) === String(id));
+      if (!c || !currentUser) return alert('Вызов не найден');
+      const to = c.from_id === currentUser.id ? c.to_id : c.from_id;
+      runGame(c.game, async score => {
+        const { error } = await db.from('challenges').insert({ game: c.game, to_id: to, from_score: score });
+        if (error) throw error;
+        tabPlay();
       });
     }
-
 
     // ===== ЗАЯВКИ НА РЕГИСТРАЦИЮ =====
     const RST = { pending: ['На рассмотрении', '#b45309', '#fffbeb'], approved: ['Одобрена', '#047857', '#ecfdf5'], rejected: ['Отклонена', '#be123c', '#fff1f2'] };
@@ -1857,7 +1992,8 @@ _followers: [...fset]
       if (!pendingApproveId) return;
       const id = pendingApproveId; pendingApproveId = null;
       const reply = document.getElementById('rr-' + id)?.value.trim() || 'Заявка одобрена! Аккаунт создан, данные для входа пришлю тебе лично.';
-      await db.from('signup_requests').update({ status: 'approved', admin_reply: reply, replied_at: new Date().toISOString() }).eq('id', id);
+      const { error } = await db.from('signup_requests').update({ status: 'approved', admin_reply: reply, replied_at: new Date().toISOString() }).eq('id', id);
+      if (error) return alert('Не удалось обновить заявку: ' + error.message);
       if (curTab === 'requests') tabRequests(); else refreshReqCount();
     }
 
@@ -1875,7 +2011,7 @@ _followers: [...fset]
     }
     function useTpl(t) { const a = document.getElementById('anon-text'); a.value = (a.value ? a.value + ' ' : '') + t; a.focus(); }
     function compat() { const n = document.getElementById('compat-name').value.trim().toLowerCase(); if (n) document.getElementById('compat-res').textContent = (40 + hash(n + guestUser) % 61) + '% совместимости 💞'; }
-    async function pushVibe() { if (currentVisitId) await db.from('guest_visits').update({ vibe_reaction: [guestVibe || 'Без реакции', guestRating ? '⭐' + guestRating : ''].filter(Boolean).join(' · ') }).eq('id', currentVisitId); }
+    async function pushVibe() { if (currentVisitId) { const { error } = await db.from('guest_visits').update({ vibe_reaction: [guestVibe || 'Без реакции', guestRating ? '⭐' + guestRating : ''].filter(Boolean).join(' · ') }).eq('id', currentVisitId); if (error) console.warn('pushVibe:', error.message); } }
     async function rate(n, btn) { guestRating = n; document.querySelectorAll('.rate-btn').forEach(b => b.style.background = ''); btn.style.background = '#fecdd3'; await pushVibe(); }
     
   </script>
