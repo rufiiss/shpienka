@@ -8,6 +8,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
@@ -52,6 +54,7 @@
     .chip{display:inline-block;background:#fff1f2;color:#db2777;border-radius:99px;padding:4px 10px;font-size:12px;margin:2px;cursor:pointer;border:none}
     .tip{padding:8px 0;border-bottom:1px solid #f4f4f5;font-size:13px;line-height:1.5}
     table.t{width:100%;border-collapse:collapse;font-size:12px}table.t td,table.t th{padding:8px 6px;border-bottom:1px solid #f4f4f5;text-align:left}
+    #map{position:relative;z-index:0;isolation:isolate}
     /* уведомления */
     #toasts{position:fixed;top:76px;right:16px;z-index:130;display:flex;flex-direction:column;gap:10px;width:min(380px,calc(100vw - 32px));pointer-events:none}
     .toast{pointer-events:auto;display:flex;gap:12px;background:#fff;border:1px solid #e4e4e7;border-left:5px solid #db2777;border-radius:14px;padding:14px;box-shadow:0 12px 32px rgba(0,0,0,.2);animation:tIn .25s ease-out}
@@ -262,6 +265,7 @@
         </div>
       </div>
 
+      <div id="geo-banner" class="hidden note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between;background:#ecfdf5;border-color:#a7f3d0;color:#065f46"></div>
       <div id="ig-note" class="hidden note"></div>
       <div class="grid4" id="stats-cards"></div>
       <div id="tabs" style="display:flex;gap:6px;border-bottom:1px solid #e4e4e7;padding-bottom:8px;overflow-x:auto"></div>
@@ -392,6 +396,7 @@
     }
 
     async function logout() {
+      try { await stopShare(); } catch (_) {}
       await db.auth.signOut();
       location.href = location.pathname;
     }
@@ -428,7 +433,7 @@
       }
 
       await loadUserData(activeOwnerId, profile.username || 'user');
-      loadPlay(); joinLobby(); startInbox();
+      loadPlay(); joinLobby(); startInbox(); resumeShare();
     }
 
     async function loadAdminUsersList(currentUserId) {
@@ -673,7 +678,7 @@ _followers: [...fset]
 
     let unreadMsgs = 0, pendCh = 0;
     let S = null, G = { visits: [], msgs: [] }, hist = [], curTab = 'overview', REQ = [], reqPending = 0, pendingApproveId = null, playBadge = 0, wrYear = null, PL = [], PLN = {}, MYW = [], MYC = [];
-    const TABS = [['overview', '📊 Обзор'], ['followers', '👥 Подписчики'], ['activity', '❤️ Активность'], ['direct', '💬 Direct'], ['growth', '🚀 Продвижение'], ['wrapped', '🎁 Итоги года'], ['play', '🎮 Играть'], ['guests', '🕵️ Гости'], ['admin', '👑 Админ'], ['requests', '📨 Заявки']];
+    const TABS = [['overview', '📊 Обзор'], ['followers', '👥 Подписчики'], ['activity', '❤️ Активность'], ['direct', '💬 Direct'], ['growth', '🚀 Продвижение'], ['wrapped', '🎁 Итоги года'], ['play', '🎮 Играть'], ['map', '📍 Карта'], ['guests', '🕵️ Гости'], ['admin', '👑 Админ'], ['requests', '📨 Заявки']];
     const C = (t, b) => `<div class="card"><div class="h3">${t}</div>${b}</div>`;
     const L = (a, f) => `<ul class="ul">${a && a.length ? a.map(i => `<li>${f(i)}</li>`).join('') : '<li style="color:#a1a1aa;justify-content:center">Пусто</li>'}</ul>`;
     const COV = s => { const r = s.insights?.real, f = s.counts.followers; return r && f < r * 0.9 ? `<div class="note" style="margin-bottom:10px">В архиве ${f} подписчиков из ${r}. Список неполный, поэтому здесь могут быть люди, которые на самом деле подписаны. Запросите экспорт заново: формат JSON, период «Всё время».</div>` : ''; };
@@ -721,7 +726,9 @@ _followers: [...fset]
       if (curTab === 'guests') { markMsgsSeen(); b.innerHTML = tabGuests(); return; }
       if (curTab === 'admin') { tabAdmin(); return; }
       if (curTab === 'requests') { tabRequests(); return; }
+      if (curTab !== 'map') leaveMap();
       if (curTab === 'play') { tabPlay(); return; }
+      if (curTab === 'map') { tabMap(); return; }
       if (!S?.v) { b.innerHTML = C('Нет данных', '<p style="font-size:13px;color:#71717a">Нажмите «Загрузить ZIP архив Instagram» (формат JSON).</p>'); return; }
       b.innerHTML = { overview: tabOverview, followers: tabFollowers, activity: tabActivity, direct: tabDirect, growth: tabGrowth, wrapped: tabWrapped }[curTab]();
     }
@@ -977,6 +984,106 @@ if (insErr) throw insErr;
       }
     }
 
+
+    // ===== ГЕОЛОКАЦИЯ: карта друзей (только по явному согласию) =====
+    // Человек сам включает показ и сам выбирает, кто его видит. Права проверяет БД (RLS), админ чужие точки не видит.
+    let MAP = null, MARK = {}, mapIv = 0, mapCh = null, LOC = [], MYSH = new Set(), INSH = new Set(), geoWatch = null, geoLast = { t: 0, lat: 0, lng: 0 }, geoErr = '', MYPOS = null, GEOERR = null;
+    const geoOn = () => geoWatch != null;
+    const gdist = (a, b) => { const R = 6371e3, r = x => x * Math.PI / 180, h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+    const fmtDist = m => m < 1000 ? Math.round(m / 10) * 10 + ' м' : (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' км';
+    const ago = t => { const m = Math.max(0, Math.round((Date.now() - Date.parse(t)) / 6e4)); return m < 1 ? 'только что' : m < 60 ? m + ' мин назад' : Math.round(m / 60) + ' ч назад'; };
+
+    async function loadGeo() {
+      const me = currentUser.id;
+      const [a, b, c] = await Promise.all([db.from('location_shares').select('viewer_id').eq('owner_id', me), db.from('location_shares').select('owner_id').eq('viewer_id', me), db.from('live_locations').select('*')]);
+      GEOERR = a.error || b.error || c.error; if (GEOERR) return;
+      MYSH = new Set((a.data || []).map(x => x.viewer_id)); INSH = new Set((b.data || []).map(x => x.owner_id));
+      LOC = (c.data || []).filter(r => Date.now() - Date.parse(r.updated_at) < 6 * 36e5);
+    }
+    function refreshGeoUi() {
+      const el = document.getElementById('geo-banner');
+      if (el) {
+        el.classList.toggle('hidden', !geoOn() && !geoErr);
+        el.innerHTML = geoOn() ? `<span>📍 <b>Вы делитесь геолокацией</b> с людьми: ${MYSH.size}. Работает, пока сайт открыт.</span><button class="btn-light" onclick="openMyTab('map')">Настроить</button><button class="btn-rose-light" onclick="stopShare()">Остановить</button>` : `<span>📍 ${esc(geoErr)}</span>`;
+      }
+      const s = document.getElementById('geo-status'); if (s) tabMapStatus(s);
+    }
+    function startShare() {
+      if (geoOn()) return true; geoErr = '';
+      if (!navigator.geolocation) { geoErr = 'Браузер не поддерживает геолокацию'; refreshGeoUi(); return false; }
+      geoWatch = navigator.geolocation.watchPosition(pushPos, e => {
+        geoErr = e.code === 1 ? 'Доступ к геолокации запрещён: разрешите его в настройках браузера для этого сайта' : 'Не удалось определить позицию';
+        if (e.code === 1) stopShare(); else refreshGeoUi();
+      }, { enableHighAccuracy: false, maximumAge: 10000, timeout: 30000 });
+      lsSet(nkey('geo'), true); refreshGeoUi(); return true;
+    }
+    async function pushPos(p) {
+      const lat = p.coords.latitude, lng = p.coords.longitude, now = Date.now(); MYPOS = { lat, lng };
+      if (now - geoLast.t < 20000 && gdist(geoLast, { lat, lng }) < 30) return;
+      geoLast = { t: now, lat, lng };
+      const { error } = await db.from('live_locations').upsert({ user_id: currentUser.id, lat, lng, accuracy: Math.round(p.coords.accuracy || 0), updated_at: new Date().toISOString() });
+      if (error) { geoErr = 'Не удалось отправить позицию: ' + error.message; refreshGeoUi(); }
+    }
+    async function stopShare() {
+      if (geoWatch != null) navigator.geolocation.clearWatch(geoWatch); geoWatch = null; geoLast = { t: 0, lat: 0, lng: 0 };
+      if (currentUser) { lsSet(nkey('geo'), false); await db.from('live_locations').delete().eq('user_id', currentUser.id); }
+      refreshGeoUi(); if (curTab === 'map') refreshMap();
+    }
+    async function resumeShare() { if (lsGet(nkey('geo'), false)) { await loadGeo(); startShare(); } }
+    async function toggleShare(id, on) {
+      const me = currentUser.id, { error } = on ? await db.from('location_shares').insert({ owner_id: me, viewer_id: id }) : await db.from('location_shares').delete().eq('owner_id', me).eq('viewer_id', id);
+      if (error) { alert('Не удалось сохранить: ' + error.message); return tabMap(); }
+      on ? MYSH.add(id) : MYSH.delete(id); refreshGeoUi();
+    }
+    function tabMapStatus(el) {
+      el.innerHTML = geoOn() ? `<div class="tip">🟢 Вы делитесь позицией с людьми: <b>${MYSH.size}</b></div><button class="btn-rose-light" onclick="stopShare()">Остановить показ</button>`
+        : `<div class="tip">⚪ Вас не видно на карте. Включайте показ только когда хотите: позиция обновляется, пока сайт открыт, и удаляется при остановке или выходе.</div><button class="btn-dark" onclick="startShare()">Включить показ</button>${geoErr ? `<p style="color:#e11d48;font-size:12px;margin-top:8px">${esc(geoErr)}</p>` : ''}`;
+    }
+    function leaveMap() {
+      clearInterval(mapIv); mapIv = 0; if (mapCh) { try { db.removeChannel(mapCh); } catch (_) {} mapCh = null; }
+      if (MAP) { try { MAP.remove(); } catch (_) {} MAP = null; } MARK = {};
+    }
+    async function tabMap() {
+      const b = document.getElementById('tab-body'); b.innerHTML = C('Карта', 'Загрузка…');
+      if (!Object.keys(PLN).length) await loadPlay();
+      await loadGeo(); if (curTab !== 'map') return;
+      if (GEOERR) { b.innerHTML = C('Карта', `<div class="note">${esc(GEOERR.message)}<br>Если таблиц ещё нет, выполните SQL из файла supabase_location.sql.</div>`); return; }
+      if (!window.L) { b.innerHTML = C('Карта', '<div class="note">Не загрузилась библиотека карты (Leaflet). Проверьте интернет и обновите страницу.</div>'); return; }
+      const who = PL.length ? `<ul class="ul" style="max-height:220px">${PL.map(p => `<li><label style="display:flex;gap:8px;align-items:center;cursor:pointer;flex:1"><input type="checkbox" ${MYSH.has(p.id) ? 'checked' : ''} onchange="toggleShare('${esc(p.id)}',this.checked)"> @${esc(p.username)}</label>${INSH.has(p.id) ? '<small>делится с вами</small>' : ''}</li>`).join('')}</ul>` : '<p style="font-size:12px;color:#71717a">Пока нет других пользователей</p>';
+      b.innerHTML = `<div class="grid2">${C('📍 Моя геолокация', '<div id="geo-status"></div>')}${C('Кто может меня видеть', who + '<p style="font-size:11px;color:#a1a1aa;margin-top:10px">Отметьте людей, которым доверяете. Сними галочку — и человек сразу перестанет вас видеть.</p>')}
+        <div class="card" style="grid-column:1/-1"><div class="h3">Карта</div><div id="map" style="height:420px;border-radius:12px"></div></div>${C('Друзья на карте', '<div id="geo-list"></div>')}</div>`;
+      tabMapStatus(document.getElementById('geo-status')); initMap();
+    }
+    function initMap() {
+      leaveMap(); MAP = window.L.map('map').setView([30, 10], 2);
+      window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(MAP);
+      drawMarkers(true); renderGeoList();
+      mapIv = setInterval(refreshMap, 10000);
+      mapCh = db.channel('geo:' + currentUser.id).on('postgres_changes', { event: '*', schema: 'public', table: 'live_locations' }, () => refreshMap()).subscribe();
+    }
+    async function refreshMap() { if (curTab !== 'map' || !MAP) return; await loadGeo(); if (curTab !== 'map' || !MAP || GEOERR) return; drawMarkers(false); renderGeoList(); }
+    function drawMarkers(fit) {
+      const me = currentUser.id, pts = [], ids = new Set(LOC.map(r => r.user_id));
+      Object.keys(MARK).forEach(id => { if (!ids.has(id)) { MARK[id].remove(); delete MARK[id]; } });
+      LOC.forEach(r => {
+        const mine = r.user_id === me, old = Date.now() - Date.parse(r.updated_at) > 15 * 6e4, nm = mine ? 'Вы' : '@' + (PLN[r.user_id] || '?');
+        const icon = window.L.divIcon({ className: '', iconSize: [40, 40], iconAnchor: [20, 20], html: `<div style="width:40px;height:40px;border-radius:50%;background:${mine ? '#18181b' : old ? '#a1a1aa' : '#db2777'};color:#fff;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font:700 13px Inter,sans-serif">${esc((mine ? 'Я' : (PLN[r.user_id] || '?').slice(0, 2)).toUpperCase())}</div>` });
+        const pop = `<b>${esc(nm)}</b><br>обновлено ${ago(r.updated_at)}${r.accuracy ? '<br>точность ±' + r.accuracy + ' м' : ''}<br><a href="https://www.openstreetmap.org/?mlat=${r.lat}&mlon=${r.lng}#map=17/${r.lat}/${r.lng}" target="_blank" rel="noopener">Открыть в OSM</a>`;
+        if (MARK[r.user_id]) { MARK[r.user_id].setLatLng([r.lat, r.lng]).setIcon(icon).setPopupContent(pop); }
+        else MARK[r.user_id] = window.L.marker([r.lat, r.lng], { icon }).addTo(MAP).bindPopup(pop);
+        pts.push([r.lat, r.lng]);
+      });
+      if (fit && pts.length) pts.length === 1 ? MAP.setView(pts[0], 15) : MAP.fitBounds(pts, { padding: [40, 40], maxZoom: 16 });
+    }
+    function renderGeoList() {
+      const el = document.getElementById('geo-list'); if (!el) return;
+      const me = currentUser.id, ref = LOC.find(r => r.user_id === me) || MYPOS, on = LOC.filter(r => r.user_id !== me), onIds = new Set(on.map(r => r.user_id));
+      const off = [...INSH].filter(id => !onIds.has(id));
+      el.innerHTML = L([...on.map(r => ({ r })), ...off.map(id => ({ id }))], x => x.r
+        ? `<span style="cursor:pointer;flex:1" onclick="flyTo('${esc(x.r.user_id)}')">@${esc(PLN[x.r.user_id] || '?')}${ref ? ' · ' + fmtDist(gdist(ref, x.r)) : ''}</span><small>${ago(x.r.updated_at)}</small>`
+        : `<span style="color:#a1a1aa">@${esc(PLN[x.id] || '?')}</span><small>не в сети</small>`);
+    }
+    function flyTo(id) { const m = MARK[id]; if (m && MAP) { MAP.setView(m.getLatLng(), 16); m.openPopup(); } }
 
     // ===== ЗВУК =====
     let audioCtx = null;
