@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
 
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -272,14 +272,15 @@
       <div id="tab-body"></div>
     </section>
   </main>
-  <script src="new_parser.js?v=1"></script>
   <script>
     // === ВАШИ ДАННЫЕ SUPABASE ===
     const SUPABASE_URL = 'https://fpudfywdusuxptivtykg.supabase.co';
     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZwdWRmeXdkdXN1eHB0aXZ0eWtnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU2Nzg0OTEsImV4cCI6MjExMTI1NDQ5MX0.j8FLmT0xtcsBjn4sviMW1bGSVNuQnbmjB93iVuO2xuI';
     // ============================
 
-    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    if (!SUPABASE_ANON_KEY || SUPABASE_ANON_KEY.split('.').length !== 3) console.error('SUPABASE_ANON_KEY пустой или повреждён');
+    // apikey дублируем в global.headers: так он гарантированно уходит в каждый запрос к REST/Realtime
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { headers: { apikey: SUPABASE_ANON_KEY } } });
     let currentUser = null;
     let currentProfile = null;
     let activeOwnerId = null;
@@ -838,32 +839,39 @@ _followers: [...fset]
     }
 
     async function handleZipUpload(e) {
-      const file = e.target.files[0];
+      const input = e.target, file = input.files[0];
       if (!file) return;
-      
+      let stage = 'чтение архива';
       try {
         const zip = await JSZip.loadAsync(file);
-        
-        // Получаем предыдущий список подписчиков для отслеживания отписок
-        const { data: prev } = await db.from('ig_analytics').select('followers_list').eq('owner_id', activeOwnerId).order('snapshot_date', { ascending: false }).limit(1);
-        const prevFollowers = prev?.[0]?.followers_list || [];
 
-        // Запускаем парсер
+        // Прошлый список подписчиков нужен только для отслеживания отписок; если не получилось — просто идём дальше
+        stage = 'загрузка прошлого снимка';
+        let prevFollowers = [];
+        try {
+          const { data: prev } = await db.from('ig_analytics').select('followers_list').eq('owner_id', activeOwnerId).order('snapshot_date', { ascending: false }).limit(1);
+          prevFollowers = prev?.[0]?.followers_list || [];
+        } catch (_) {}
+
+        stage = 'разбор данных Instagram';
         const summary = await parseArchive(zip, prevFollowers, currentProfile?.username);
 
-        // Сохраняем в Supabase
-        const { error: insErr } = await db.from('ig_analytics').insert({
-  owner_id: activeOwnerId,
-  followers_list: summary._followers || [],
-  stats_summary: summary
-});
-if (insErr) throw insErr;
+        stage = 'сохранение в базу';
+        const { _followers, ...stats } = summary;   // список подписчиков хранится отдельной колонкой, в сводку его не дублируем
+        const { error: insErr } = await db.from('ig_analytics').insert({ owner_id: activeOwnerId, followers_list: _followers || [], stats_summary: stats });
+        if (insErr) throw insErr;
 
-        alert('Архив успешно обработан и сохранен!');
+        alert('Архив успешно обработан и сохранён!');
         location.reload();
       } catch (err) {
-        console.error('Ошибка архива:', err);
-        alert('Ошибка при разборе архива: ' + err.message);
+        console.error('Ошибка архива (' + stage + '):', err);
+        input.value = '';
+        const raw = String(err?.message || err), low = raw.toLowerCase();
+        let why = raw;
+        if (low.includes('api key') || low.includes('apikey')) why = 'сервер не принял ключ доступа (apikey). Обновите страницу через Ctrl+F5, войдите заново; если повторится — проверьте SUPABASE_ANON_KEY в index.html.';
+        else if (low.includes('jwt') || low.includes('row-level security')) why = 'сессия устарела или нет прав на запись. Выйдите и войдите заново.';
+        else if (low.includes('zip') || low.includes('central directory')) why = 'файл не похож на ZIP. Загрузите архив Instagram целиком, не распаковывая.';
+        alert(`Не удалось обработать архив (этап: ${stage}).\n${why}`);
       }
     }
 
@@ -907,7 +915,8 @@ if (insErr) throw insErr;
     // ===== ИГРЫ И ПОДМИГИВАНИЯ =====
     const GAMES = { reaction: ['⚡ Реакция', '3 попытки, среднее время, меньше — лучше', 'мс', true], clicker: ['👆 Кликер', 'клики за 10 секунд, больше — лучше', 'клик.'],
       memory: ['🧠 Запомни ход', 'повторяй всё более длинную цепочку цветов, очки — пройденные раунды', 'раунд.'], stack: ['🏗️ Башня', 'тапай, когда блок над башней: точнее — выше, очки — этажи', 'этаж.'],
-      whack: ['🎯 Ловец', '20 секунд: бей мишени, комбо даёт бонус, бомбы не трогай', 'очк.'], math: ['🔢 Блиц-счёт', '30 секунд: решай примеры, ошибка отнимает 3 секунды', 'отв.'] };
+      whack: ['🎯 Ловец', '20 секунд: бей мишени, комбо даёт бонус, бомбы не трогай', 'очк.'], math: ['🔢 Блиц-счёт', '30 секунд: решай примеры, ошибка отнимает 3 секунды', 'отв.'],
+      swarm: ['🧛 Рой', '75 секунд выживания: беги, кроши рой, собирай кристаллы и прокачивай героя', 'очк.'], brick: ['🧱 Неон-брейк', '90 секунд арканоида: бонусы, лазер, мультишар, комбо множит очки', 'очк.'] };
     const outcome = (c, me) => { if (c.status !== 'done') return null; const a = c.from_score, b = c.to_score; if (a === b) return 'draw'; const fw = GAMES[c.game]?.[3] ? a < b : a > b; return fw === (c.from_id === me) ? 'win' : 'lose'; };
     async function loadPlay() {
       const me = currentUser.id, f = `from_id.eq.${me},to_id.eq.${me}`;
@@ -1347,6 +1356,245 @@ if (insErr) throw insErr;
       return () => { dead = true; clearInterval(iv); timers.forEach(clearTimeout); };
     };
 
+    // ---------- 🧛 РОЙ: выживание с прокачкой ----------
+    // Герой бежит за пальцем, оружие бьёт само. Убитые враги роняют кристаллы, на каждом уровне выбираешь 1 из 3 улучшений.
+    // Волны и варианты улучшений идут от общего rnd → в дуэли у всех одинаковые.
+    GE.swarm = v => {
+      const W = Math.min(340, Math.round(innerWidth * .94)), H = Math.max(320, Math.min(540, innerHeight - 140)), DPR = Math.min(2, window.devicePixelRatio || 1), DUR = 75, FS = 1 / 60;
+      v.set('#18181b', `<div style="position:relative;width:${W}px;height:${H}px;margin:0 auto;border-radius:16px;overflow:hidden;background:#0b0b10"><canvas id="sw-c" width="${Math.round(W * DPR)}" height="${Math.round(H * DPR)}" style="width:${W}px;height:${H}px;display:block;touch-action:none"></canvas><div id="sw-up" style="position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;gap:8px;padding:14px;background:rgba(9,9,11,.88);text-align:left"></div></div><div style="font-size:12px;color:#a1a1aa;margin-top:8px">Води пальцем — герой бежит. Клинки и выстрелы работают сами.</div>`);
+      const cv = v.box.querySelector('#sw-c'), cx = cv.getContext('2d'), up = v.box.querySelector('#sw-up'), oldTA = v.ov.style.touchAction;
+      cx.scale(DPR, DPR); v.ov.style.touchAction = 'none';
+      const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+      const P = { x: W / 2, y: H / 2, r: 9, hp: 5, max: 5, inv: 0, spd: 96, dmg: 1, bl: 1, ba: 0, br: 38, bs: 3.2, fc: .3, fr: .8, sh: 1, mg: 46, nova: false, nc: 6 };
+      let en = [], sh = [], gems = [], parts = [], rings = [], t = 0, kills = 0, xp = 0, need = 4, lvl = 1, paused = false, dead = false, over = false, acc = 0, last = performance.now(), raf = 0, spawnCd = .4, stick = null, flash = 0, msg = '', lp = 0, snd = 0;
+      const keys = {}, timers = [], score = () => kills * 10 + Math.floor(t) * 3 + (lvl - 1) * 25;
+      const sfx = (f, d, ty, vol) => { const n = performance.now(); if (n - snd > 45) { snd = n; tone(f, d, ty, vol); } };
+      const burst = (x, y, c, n) => { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, s = 30 + Math.random() * 70; parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, l: .4 + Math.random() * .3, m: .7, c }); } };
+      const POOL = [
+        ['🗡️', 'Ещё клинок', '+1 вращающийся клинок вокруг героя', () => { P.bl++; }],
+        ['⚡', 'Скорострельность', 'стреляешь на 25% быстрее', () => { P.fr *= .75; }],
+        ['💥', 'Сила', '+1 к урону всего оружия', () => { P.dmg++; }],
+        ['👟', 'Скороход', '+15% к скорости бега', () => { P.spd *= 1.15; }],
+        ['🧲', 'Магнит', 'кристаллы притягиваются издалека', () => { P.mg += 35; }],
+        ['🔱', 'Веер', '+1 снаряд в каждом залпе', () => { P.sh++; }],
+        ['❤️', 'Лечение', '+2 жизни (максимум 7)', () => { P.max = Math.max(P.max, 7); P.hp = Math.min(P.max, P.hp + 2); }],
+        ['🌀', 'Широкий круг', 'клинки дальше от героя и вращаются быстрее', () => { P.br += 9; P.bs *= 1.15; }],
+        ['🌟', 'Нова', 'раз в 6 секунд взрыв вокруг героя', () => { P.nova = true; }, () => !P.nova]
+      ];
+      const levelUp = () => {
+        paused = true; stick = null; tone(660, .15, 'triangle', .14);
+        const pool = POOL.filter(o => !o[4] || o[4]()), idx = pool.map((_, i) => i), pick = [];
+        for (let i = 0; i < 3 && idx.length; i++) pick.push(idx.splice(Math.floor(v.rnd() * idx.length), 1)[0]);
+        up.style.display = 'flex';
+        up.innerHTML = `<div style="text-align:center;font-size:20px;font-weight:700;margin-bottom:4px">⬆️ Уровень ${lvl}</div>` + pick.map(i => `<button type="button" data-i="${i}" style="display:flex;gap:12px;align-items:center;padding:12px;border:none;border-radius:14px;background:#27272a;color:#fff;font:600 14px Inter,sans-serif;text-align:left;cursor:pointer"><span style="font-size:26px">${pool[i][0]}</span><span><b>${pool[i][1]}</b><br><small style="color:#a1a1aa;font-weight:400">${pool[i][2]}</small></span></button>`).join('');
+        up.querySelectorAll('button').forEach(b => b.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); pool[+b.dataset.i][3](); up.style.display = 'none'; paused = false; last = performance.now(); }));
+      };
+      const spawn = () => {
+        const a = v.rnd() * 6.2832, roll = v.rnd(), k = t / DUR, R = Math.hypot(W, H) / 2 + 16; let e;
+        if (roll > .93 && t > 18) e = { hp: 5 + Math.floor(k * 8), sp: 26, r: 12, c: '#a855f7', xp: 4 };
+        else if (roll < .2 && t > 10) e = { hp: 1, sp: 72 + k * 30, r: 5, c: '#fbbf24', xp: 1 };
+        else e = { hp: 1 + (k > .5 ? 1 : 0), sp: 34 + k * 26, r: 7, c: '#f43f5e', xp: 1 };
+        e.x = W / 2 + Math.cos(a) * R; e.y = H / 2 + Math.sin(a) * R; e.max = e.hp; e.bh = 0; e.fl = 0; en.push(e);
+      };
+      const hurt = (e, n) => { e.hp -= n; e.fl = .08; sfx(240 + Math.random() * 80, .04, 'square', .05); };
+      const die = e => { kills++; gems.push({ x: e.x, y: e.y, v: e.xp }); burst(e.x, e.y, e.c, 6); };
+      const finish = win => {
+        if (over) return; over = true; msg = win ? 'Выжил! +150' : 'Рой победил';
+        if (!win) tone(110, .5, 'sawtooth', .14);
+        timers.push(setTimeout(() => { if (!dead) v.end(score() + (win ? 150 : 0)); }, 1000));
+      };
+      const step = dt => {
+        t += dt; P.inv = Math.max(0, P.inv - dt); flash = Math.max(0, flash - dt);
+        let mx = stick ? stick.dx / 38 : 0, my = stick ? stick.dy / 38 : 0;
+        if (keys.ArrowLeft || keys.KeyA) mx -= 1; if (keys.ArrowRight || keys.KeyD) mx += 1; if (keys.ArrowUp || keys.KeyW) my -= 1; if (keys.ArrowDown || keys.KeyS) my += 1;
+        const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
+        P.x = clamp(P.x + mx * P.spd * dt, P.r, W - P.r); P.y = clamp(P.y + my * P.spd * dt, P.r, H - P.r); P.ba += P.bs * dt;
+        spawnCd -= dt;
+        if (spawnCd <= 0) { const k = t / DUR; spawnCd += Math.max(.25, .85 - k * .55); const n = 1 + Math.floor(k * 2.4) + (t > 40 ? 1 : 0); for (let i = 0; i < n && en.length < 150; i++) spawn(); }
+        for (const e of en) {
+          const dx = P.x - e.x, dy = P.y - e.y, d = Math.hypot(dx, dy) || 1; e.x += dx / d * e.sp * dt; e.y += dy / d * e.sp * dt; e.bh -= dt; e.fl -= dt;
+          if (e.bh <= 0) for (let i = 0; i < P.bl; i++) { const a = P.ba + i * 6.2832 / P.bl; if (Math.hypot(e.x - (P.x + Math.cos(a) * P.br), e.y - (P.y + Math.sin(a) * P.br)) < e.r + 7) { hurt(e, P.dmg); e.bh = .3; e.x -= dx / d * 4; e.y -= dy / d * 4; break; } }
+          if (d < P.r + e.r - 2 && P.inv <= 0 && !over) {
+            P.hp--; P.inv = 1.2; flash = .25; burst(P.x, P.y, '#fff', 10); tone(110, .3, 'sawtooth', .12);
+            for (const o of en) { const ox = o.x - P.x, oy = o.y - P.y, od = Math.hypot(ox, oy) || 1; if (od < 70) { o.x += ox / od * 45; o.y += oy / od * 45; } }
+            if (P.hp <= 0) finish(false);
+          }
+        }
+        P.fc -= dt;
+        if (P.fc <= 0 && en.length) {
+          let b = null, bd = 1e12; for (const e of en) { const d = (e.x - P.x) ** 2 + (e.y - P.y) ** 2; if (d < bd) { bd = d; b = e; } }
+          const a0 = Math.atan2(b.y - P.y, b.x - P.x), n = P.sh;
+          for (let i = 0; i < n; i++) { const a = a0 + (i - (n - 1) / 2) * .22; sh.push({ x: P.x, y: P.y, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240, l: 1.1 }); }
+          P.fc = P.fr;
+        }
+        for (const s of sh) { s.x += s.vx * dt; s.y += s.vy * dt; s.l -= dt; for (const e of en) if (e.hp > 0 && Math.hypot(e.x - s.x, e.y - s.y) < e.r + 3) { hurt(e, P.dmg); s.l = 0; break; } }
+        sh = sh.filter(s => s.l > 0 && s.x > -10 && s.x < W + 10 && s.y > -10 && s.y < H + 10);
+        if (P.nova) { P.nc -= dt; if (P.nc <= 0) { P.nc = 6; rings.push({ x: P.x, y: P.y, r: 0 }); tone(200, .3, 'sine', .15); for (const e of en) if (Math.hypot(e.x - P.x, e.y - P.y) < 100) hurt(e, 2 + P.dmg); } }
+        rings.forEach(r => { r.r += 240 * dt; }); rings = rings.filter(r => r.r < 100);
+        en = en.filter(e => { if (e.hp > 0) return true; die(e); return false; });
+        for (const g of gems) {
+          const dx = P.x - g.x, dy = P.y - g.y, d = Math.hypot(dx, dy) || 1;
+          if (d < P.mg) { g.x += dx / d * 180 * dt; g.y += dy / d * 180 * dt; }
+          if (d < P.r + 4) { g.got = 1; xp += g.v; sfx(800, .05, 'triangle', .06); }
+        }
+        gems = gems.filter(g => !g.got);
+        parts.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.l -= dt; }); parts = parts.filter(p => p.l > 0);
+        if (t - lp >= 1) { lp = t; v.prog(score()); }
+        if (!over && xp >= need) { xp -= need; lvl++; need = Math.round(need * 1.4 + 2); levelUp(); }
+        if (!over && t >= DUR) finish(true);
+      };
+      const draw = () => {
+        cx.fillStyle = '#0b0b10'; cx.fillRect(0, 0, W, H); cx.fillStyle = '#1c1c26';
+        for (let gx = 20; gx < W; gx += 40) for (let gy = 20; gy < H; gy += 40) cx.fillRect(gx, gy, 2, 2);
+        cx.fillStyle = '#22d3ee'; for (const g of gems) { cx.beginPath(); cx.moveTo(g.x, g.y - 4); cx.lineTo(g.x + 3, g.y); cx.lineTo(g.x, g.y + 4); cx.lineTo(g.x - 3, g.y); cx.fill(); }
+        cx.lineWidth = 3; for (const r of rings) { cx.strokeStyle = `rgba(250,204,21,${1 - r.r / 100})`; cx.beginPath(); cx.arc(r.x, r.y, r.r, 0, 6.283); cx.stroke(); }
+        for (const e of en) { cx.fillStyle = e.fl > 0 ? '#fff' : e.c; cx.beginPath(); cx.arc(e.x, e.y, e.r, 0, 6.283); cx.fill(); if (e.max > 2 && e.fl <= 0) { cx.fillStyle = 'rgba(0,0,0,.35)'; cx.beginPath(); cx.arc(e.x, e.y, e.r * (1 - e.hp / e.max) + .1, 0, 6.283); cx.fill(); } }
+        cx.fillStyle = '#fde047'; for (const s of sh) { cx.beginPath(); cx.arc(s.x, s.y, 3, 0, 6.283); cx.fill(); }
+        for (let i = 0; i < P.bl; i++) { const a = P.ba + i * 6.2832 / P.bl, bx = P.x + Math.cos(a) * P.br, by = P.y + Math.sin(a) * P.br; cx.strokeStyle = 'rgba(229,231,235,.25)'; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(P.x, P.y); cx.lineTo(bx, by); cx.stroke(); cx.fillStyle = '#e5e7eb'; cx.beginPath(); cx.arc(bx, by, 7, 0, 6.283); cx.fill(); }
+        cx.globalAlpha = P.inv > 0 && Math.floor(P.inv * 12) % 2 ? .35 : 1; cx.fillStyle = '#34d399'; cx.beginPath(); cx.arc(P.x, P.y, P.r, 0, 6.283); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 2; cx.stroke(); cx.globalAlpha = 1;
+        for (const p of parts) { cx.globalAlpha = Math.max(0, p.l / p.m); cx.fillStyle = p.c; cx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3); } cx.globalAlpha = 1;
+        if (stick) { const r = cv.getBoundingClientRect(), sx = stick.ox - r.left, sy = stick.oy - r.top; cx.strokeStyle = 'rgba(255,255,255,.18)'; cx.lineWidth = 2; cx.beginPath(); cx.arc(sx, sy, 38, 0, 6.283); cx.stroke(); cx.fillStyle = 'rgba(255,255,255,.25)'; cx.beginPath(); cx.arc(sx + stick.dx, sy + stick.dy, 14, 0, 6.283); cx.fill(); }
+        if (flash > 0) { cx.fillStyle = `rgba(239,68,68,${flash * 1.2})`; cx.fillRect(0, 0, W, H); }
+        cx.fillStyle = '#6366f1'; cx.fillRect(0, 0, W * clamp(xp / need, 0, 1), 4);
+        cx.font = '700 14px Inter, sans-serif'; cx.textBaseline = 'top'; cx.textAlign = 'left'; cx.fillStyle = '#f43f5e'; cx.fillText('♥'.repeat(Math.max(0, P.hp)), 8, 10);
+        cx.fillStyle = '#e4e4e7'; cx.textAlign = 'center'; cx.fillText(String(score()), W / 2, 10);
+        cx.textAlign = 'right'; cx.fillText('⏱ ' + Math.max(0, Math.ceil(DUR - t)), W - 8, 10);
+        cx.font = '12px Inter, sans-serif'; cx.fillStyle = '#a1a1aa'; cx.textAlign = 'left'; cx.fillText(`Ур. ${lvl} · убито ${kills}`, 8, 28);
+        if (msg) { cx.font = '700 28px Inter, sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillStyle = '#fff'; cx.fillText(msg, W / 2, H / 2); }
+      };
+      const frame = ts => {
+        if (dead) return; const dt = Math.min(.05, (ts - last) / 1000); last = ts;
+        if (!paused && !over) { acc += dt; while (acc >= FS && !over && !paused) { step(FS); acc -= FS; } }
+        draw(); raf = requestAnimationFrame(frame);
+      };
+      const pd = e => { if (e.target.closest && e.target.closest('button')) return; stick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, dx: 0, dy: 0 }; };
+      const pm = e => { if (!stick || e.pointerId !== stick.id) return; let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy; const d = Math.hypot(dx, dy), M = 38; if (d > M) { stick.ox += dx / d * (d - M); stick.oy += dy / d * (d - M); dx = dx / d * M; dy = dy / d * M; } stick.dx = dx; stick.dy = dy; };
+      const pu = e => { if (stick && e.pointerId === stick.id) stick = null; };
+      const kd = e => { keys[e.code] = true; if (e.code.startsWith('Arrow')) e.preventDefault(); }, ku = e => { keys[e.code] = false; };
+      v.ov.addEventListener('pointerdown', pd); document.addEventListener('pointermove', pm); document.addEventListener('pointerup', pu); document.addEventListener('pointercancel', pu); document.addEventListener('keydown', kd); document.addEventListener('keyup', ku);
+      raf = requestAnimationFrame(frame);
+      return () => { dead = true; cancelAnimationFrame(raf); timers.forEach(clearTimeout); v.ov.removeEventListener('pointerdown', pd); document.removeEventListener('pointermove', pm); document.removeEventListener('pointerup', pu); document.removeEventListener('pointercancel', pu); document.removeEventListener('keydown', kd); document.removeEventListener('keyup', ku); v.ov.style.touchAction = oldTA; };
+    };
+
+    // ---------- 🧱 НЕОН-БРЕЙК: арканоид с бонусами ----------
+    // Комбо без касания платформы умножает очки. Из кирпичей падают бонусы: ↔ широкая платформа, ✦ мультишар, ⚡ лазер, ♨ огненный шар (пробивает), ♥ жизнь.
+    // Уровни и бонусы заданы общим rnd → в дуэли у всех одинаковые.
+    GE.brick = v => {
+      const W = Math.min(340, Math.round(innerWidth * .94)), H = Math.max(360, Math.min(540, innerHeight - 140)), DPR = Math.min(2, window.devicePixelRatio || 1), DUR = 90, COLS = 8, BW = W / COLS, BH = 16, TOP = 54, PY = H - 30, R = 5, BASEW = 70;
+      v.set('#18181b', `<div style="position:relative;width:${W}px;height:${H}px;margin:0 auto;border-radius:16px;overflow:hidden;background:#0b0b10"><canvas id="bk-c" width="${Math.round(W * DPR)}" height="${Math.round(H * DPR)}" style="width:${W}px;height:${H}px;display:block;touch-action:none"></canvas></div><div style="font-size:12px;color:#a1a1aa;margin-top:8px">Води пальцем — платформа едет. Тап — запуск шара.</div>`);
+      const cv = v.box.querySelector('#bk-c'), cx = cv.getContext('2d'), oldTA = v.ov.style.touchAction;
+      cx.scale(DPR, DPR); v.ov.style.touchAction = 'none';
+      const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+      const PU = { W: ['↔', '#22c55e', 'Широкая платформа'], M: ['✦', '#38bdf8', 'Мультишар!'], L: ['⚡', '#f43f5e', 'Лазер!'], F: ['♨', '#f59e0b', 'Огненный шар!'], H: ['♥', '#ec4899', '+1 жизнь'] };
+      const pad = { x: W / 2, w: BASEW, h: 10 }, keys = {}, timers = [];
+      let balls = [], bricks = [], drops = [], bolts = [], parts = [], lives = 3, lvl = 0, score = 0, combo = 0, hits = 0, t = 0, over = false, dead = false, raf = 0, last = performance.now(), wideT = 0, laserT = 0, fireT = 0, laserCd = 0, msg = '', msgT = 0, lp = 0, snd = 0;
+      const mult = () => 1 + Math.min(4, Math.floor(combo / 5)), speed = () => Math.min(470, 215 + lvl * 22 + hits * .35);
+      const sfx = (f, d, ty, vol) => { const n = performance.now(); if (n - snd > 35) { snd = n; tone(f, d, ty, vol); } };
+      const say = (s, sec) => { msg = s; msgT = sec || 1.2; };
+      const burst = (x, y, c, n) => { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, s = 40 + Math.random() * 90; parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, l: .45, m: .45, c }); } };
+      const resetBall = () => { balls = [{ x: pad.x, y: PY - R - 1, vx: 0, vy: 0, st: true }]; };
+      const launch = b => { const a = (v.rnd() - .5) * .7, s = speed(); b.st = false; b.vx = Math.sin(a) * s; b.vy = -Math.cos(a) * s; };
+      const build = () => {
+        lvl++; bricks = []; drops = []; bolts = [];
+        const rows = Math.min(7, 4 + lvl), pat = Math.floor(v.rnd() * 4);
+        for (let r = 0; r < rows; r++) for (let c = 0; c < COLS; c++) {
+          const a = v.rnd(), b = v.rnd(), kd = v.rnd(); let on = a > .1;
+          if (pat === 1) on = (r + c) % 2 === 0; else if (pat === 2) on = c % 3 !== 1 && a > .05; else if (pat === 3) on = r === 0 || r === rows - 1 || c === 0 || c === COLS - 1 || a > .55;
+          if (!on) continue;
+          const hp = 1 + (lvl >= 2 && r < 2 ? 1 : 0) + (lvl >= 3 && r === 0 ? 1 : 0) + (lvl >= 5 && r < 3 ? 1 : 0);
+          bricks.push({ r, c, hp, mx: hp, x: c * BW + 1, y: TOP + r * (BH + 2), w: BW - 2, h: BH, pu: b < .14 ? (kd < .3 ? 'W' : kd < .55 ? 'M' : kd < .78 ? 'L' : kd < .95 ? 'F' : 'H') : null });
+        }
+        resetBall(); say('Уровень ' + lvl, 1.4);
+      };
+      const dmg = (k, n) => {
+        k.hp -= n; hits++; combo++; const m = mult(); score += 5 * m; sfx(440 + Math.min(combo, 16) * 25, .05, 'square', .05);
+        if (k.hp <= 0) { score += 10 * k.mx * m; burst(k.x + k.w / 2, k.y + k.h / 2, `hsl(${(k.r * 40 + 320) % 360} 85% 60%)`, 7); if (k.pu) drops.push({ x: k.x + k.w / 2, y: k.y + k.h, t: k.pu }); }
+      };
+      const apply = ty => {
+        score += 25; say(PU[ty][2], 1); tone(700, .12, 'triangle', .14);
+        if (ty === 'W') wideT = 12; else if (ty === 'L') laserT = 10; else if (ty === 'F') fireT = 8; else if (ty === 'H') lives = Math.min(5, lives + 1);
+        else if (ty === 'M') {
+          balls.forEach(b => { if (b.st) launch(b); });
+          const add = []; balls.forEach(b => { if (balls.length + add.length >= 6) return; [.4, -.4].forEach(da => { const c = Math.cos(da), s = Math.sin(da); add.push({ x: b.x, y: b.y, vx: b.vx * c - b.vy * s, vy: b.vx * s + b.vy * c, st: false }); }); });
+          balls.push(...add.slice(0, Math.max(0, 6 - balls.length)));
+        }
+      };
+      const collide = b => {
+        if (b.x < R) { b.x = R; b.vx = Math.abs(b.vx); } else if (b.x > W - R) { b.x = W - R; b.vx = -Math.abs(b.vx); }
+        if (b.y < R) { b.y = R; b.vy = Math.abs(b.vy); }
+        if (b.vy > 0 && b.y + R >= PY && b.y - R <= PY + pad.h && Math.abs(b.x - pad.x) <= pad.w / 2 + R) {
+          const off = clamp((b.x - pad.x) / (pad.w / 2), -1, 1), a = off * 1.08, s = Math.hypot(b.vx, b.vy) || speed();
+          b.vx = Math.sin(a) * s; b.vy = -Math.cos(a) * s; b.y = PY - R; combo = 0; tone(300, .05, 'triangle', .1);
+        }
+        for (const k of bricks) {
+          if (k.hp <= 0) continue;
+          const dx = b.x - clamp(b.x, k.x, k.x + k.w), dy = b.y - clamp(b.y, k.y, k.y + k.h);
+          if (dx * dx + dy * dy < R * R) {
+            const fire = fireT > 0;
+            if (!fire) { if (Math.abs(dx) > Math.abs(dy)) b.vx = dx > 0 ? Math.abs(b.vx) : -Math.abs(b.vx); else b.vy = dy > 0 ? Math.abs(b.vy) : -Math.abs(b.vy); }
+            dmg(k, fire ? 2 : 1); if (!fire) break;
+          }
+        }
+      };
+      const finish = win => {
+        if (over) return; over = true; const bonus = win ? lives * 40 : 0; say(win ? `Время! +${bonus}` : 'Игра окончена', 5);
+        if (!win) tone(110, .5, 'sawtooth', .14);
+        timers.push(setTimeout(() => { if (!dead) v.end(score + bonus); }, 1000));
+      };
+      const step = dt => {
+        t += dt; msgT = Math.max(0, msgT - dt); wideT = Math.max(0, wideT - dt); fireT = Math.max(0, fireT - dt);
+        pad.w += ((wideT > 0 ? 112 : BASEW) - pad.w) * Math.min(1, dt * 10);
+        if (keys.ArrowLeft || keys.KeyA) pad.x -= 360 * dt; if (keys.ArrowRight || keys.KeyD) pad.x += 360 * dt; pad.x = clamp(pad.x, pad.w / 2, W - pad.w / 2);
+        if (laserT > 0) { laserT -= dt; laserCd -= dt; if (laserCd <= 0) { laserCd = .32; bolts.push({ x: pad.x - pad.w / 2 + 6, y: PY }, { x: pad.x + pad.w / 2 - 6, y: PY }); sfx(900, .04, 'square', .04); } }
+        for (const b of bolts) { b.y -= 520 * dt; for (const k of bricks) if (k.hp > 0 && b.x > k.x && b.x < k.x + k.w && b.y < k.y + k.h && b.y > k.y - 10) { dmg(k, 1); b.y = -99; break; } }
+        bolts = bolts.filter(b => b.y > 0);
+        const sp = speed();
+        for (const b of balls) {
+          if (b.st) { b.x = pad.x; b.y = PY - R - 1; continue; }
+          const cur = Math.hypot(b.vx, b.vy) || 1; b.vx *= sp / cur; b.vy *= sp / cur;
+          if (Math.abs(b.vy) < sp * .3) { b.vy = (b.vy < 0 ? -1 : 1) * sp * .3; const k2 = Math.sqrt(Math.max(0, sp * sp - b.vy * b.vy)); b.vx = (b.vx < 0 ? -1 : 1) * k2; }
+          const n = Math.max(1, Math.ceil(sp * dt / 3)); for (let i = 0; i < n; i++) { b.x += b.vx * dt / n; b.y += b.vy * dt / n; collide(b); }
+        }
+        bricks = bricks.filter(k => k.hp > 0);
+        balls = balls.filter(b => b.st || b.y < H + 12);
+        if (!balls.length && !over) { lives--; combo = 0; if (lives <= 0) { finish(false); } else { resetBall(); say(`Осталось жизней: ${lives}`, 1.2); tone(150, .3, 'sawtooth', .12); } }
+        for (const d of drops) { d.y += 110 * dt; if (d.y > PY - 4 && d.y < PY + pad.h + 12 && Math.abs(d.x - pad.x) < pad.w / 2 + 10) { d.got = 1; apply(d.t); } }
+        drops = drops.filter(d => !d.got && d.y < H + 20);
+        parts.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.l -= dt; }); parts = parts.filter(p => p.l > 0);
+        if (!over && !bricks.length) { score += 150; tone(880, .2, 'triangle', .15); build(); }
+        if (t - lp >= 1) { lp = t; v.prog(score); }
+        if (!over && t >= DUR) finish(true);
+      };
+      const draw = () => {
+        cx.fillStyle = '#0b0b10'; cx.fillRect(0, 0, W, H);
+        for (const k of bricks) { const hue = (k.r * 40 + 320) % 360; cx.fillStyle = `hsl(${hue} 85% ${k.hp > 1 ? 42 : 58}%)`; cx.fillRect(k.x, k.y, k.w, k.h); if (k.hp > 1) { cx.strokeStyle = `rgba(255,255,255,${.25 + k.hp * .15})`; cx.lineWidth = 2; cx.strokeRect(k.x + 1, k.y + 1, k.w - 2, k.h - 2); } if (k.pu) { cx.fillStyle = 'rgba(255,255,255,.9)'; cx.fillRect(k.x + k.w / 2 - 3, k.y + k.h / 2 - 3, 6, 6); } }
+        for (const d of drops) { cx.fillStyle = PU[d.t][1]; cx.beginPath(); cx.arc(d.x, d.y, 10, 0, 6.283); cx.fill(); cx.fillStyle = '#fff'; cx.font = '700 13px Inter, sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(PU[d.t][0], d.x, d.y + 1); }
+        cx.fillStyle = '#fde047'; for (const b of bolts) cx.fillRect(b.x - 1.5, b.y - 8, 3, 10);
+        const g = cx.createLinearGradient(0, PY, 0, PY + pad.h); g.addColorStop(0, '#e879f9'); g.addColorStop(1, '#6366f1'); cx.fillStyle = g; cx.fillRect(pad.x - pad.w / 2, PY, pad.w, pad.h);
+        if (laserT > 0) { cx.fillStyle = '#f43f5e'; cx.fillRect(pad.x - pad.w / 2, PY - 4, 6, 5); cx.fillRect(pad.x + pad.w / 2 - 6, PY - 4, 6, 5); }
+        for (const b of balls) { cx.fillStyle = fireT > 0 ? '#fb923c' : '#fff'; cx.beginPath(); cx.arc(b.x, b.y, R, 0, 6.283); cx.fill(); if (fireT > 0) { cx.fillStyle = 'rgba(251,146,60,.35)'; cx.beginPath(); cx.arc(b.x, b.y, R + 3, 0, 6.283); cx.fill(); } }
+        for (const p of parts) { cx.globalAlpha = Math.max(0, p.l / p.m); cx.fillStyle = p.c; cx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3); } cx.globalAlpha = 1;
+        cx.textBaseline = 'top'; cx.font = '700 16px Inter, sans-serif'; cx.textAlign = 'left'; cx.fillStyle = '#e4e4e7'; cx.fillText(String(score), 8, 8);
+        cx.textAlign = 'center'; cx.font = '12px Inter, sans-serif'; cx.fillStyle = '#a1a1aa'; cx.fillText('Ур. ' + lvl, W / 2, 10);
+        cx.textAlign = 'right'; cx.font = '700 14px Inter, sans-serif'; cx.fillStyle = '#e4e4e7'; cx.fillText('⏱ ' + Math.max(0, Math.ceil(DUR - t)), W - 8, 9);
+        cx.textAlign = 'left'; cx.font = '700 14px Inter, sans-serif'; cx.fillStyle = '#f43f5e'; cx.fillText('♥'.repeat(Math.max(0, lives)), 8, 28);
+        if (mult() > 1) { cx.textAlign = 'right'; cx.fillStyle = '#fbbf24'; cx.fillText('×' + mult(), W - 8, 28); }
+        const fx = []; if (wideT > 0) fx.push('↔' + Math.ceil(wideT)); if (laserT > 0) fx.push('⚡' + Math.ceil(laserT)); if (fireT > 0) fx.push('♨' + Math.ceil(fireT));
+        if (fx.length) { cx.textAlign = 'center'; cx.font = '12px Inter, sans-serif'; cx.fillStyle = '#a1a1aa'; cx.fillText(fx.join('  '), W / 2, 30); }
+        if (balls[0] && balls[0].st && !over) { cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.font = '13px Inter, sans-serif'; cx.fillStyle = '#d4d4d8'; cx.fillText('Тап — запуск', W / 2, H * .62); }
+        if (msgT > 0 || over) { cx.font = '700 26px Inter, sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillStyle = '#fff'; cx.fillText(msg, W / 2, H * .5); }
+      };
+      const frame = ts => { if (dead) return; const dt = Math.min(.033, (ts - last) / 1000); last = ts; if (!over) step(dt); draw(); raf = requestAnimationFrame(frame); };
+      const place = e => { const r = cv.getBoundingClientRect(); pad.x = clamp(e.clientX - r.left, pad.w / 2, W - pad.w / 2); };
+      const go = () => balls.forEach(b => { if (b.st) launch(b); });
+      const pd = e => { if (e.target.closest && e.target.closest('button')) return; if (over) return; place(e); go(); };
+      const pm = e => { if (!over) place(e); };
+      const kd = e => { keys[e.code] = true; if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); go(); } if (e.code.startsWith('Arrow')) e.preventDefault(); }, ku = e => { keys[e.code] = false; };
+      v.ov.addEventListener('pointerdown', pd); document.addEventListener('pointermove', pm); document.addEventListener('keydown', kd); document.addEventListener('keyup', ku);
+      build(); raf = requestAnimationFrame(frame);
+      return () => { dead = true; cancelAnimationFrame(raf); timers.forEach(clearTimeout); v.ov.removeEventListener('pointerdown', pd); document.removeEventListener('pointermove', pm); document.removeEventListener('keydown', kd); document.removeEventListener('keyup', ku); v.ov.style.touchAction = oldTA; };
+    };
+
     // живая дуэль в играх-движках: все играют одновременно, результат уходит как 'fin', ход соперников виден в HUD
     function engineDuel() {
       const gen = D.gen, unit = GAMES[D.game][2]; let c = 3; D.ov.onclick = null; drawHud();
@@ -1372,7 +1620,8 @@ if (insErr) throw insErr;
     // ===== ЖИВЫЕ ДУЭЛИ (Supabase Realtime) =====
     const DUELS = { reaction: ['⚡ Реакция', '3 раунда, быстрейший в раунде получает очко'], clicker: ['👆 Гонка кликов', '10 секунд, побеждает тот, кто кликнул больше', 'кликов'],
       memory: ['🧠 Запомни ход', 'у всех одна и та же цепочка, побеждает тот, кто дойдёт дальше', 'раундов'], stack: ['🏗️ Башня', 'у каждого своя башня, побеждает самая высокая', 'этажей'],
-      whack: ['🎯 Ловец', '20 секунд, у всех одинаковые мишени, побеждает больше очков', 'очков'], math: ['🔢 Блиц-счёт', '30 секунд, у всех одинаковые примеры, побеждает больше верных ответов', 'ответов'] };
+      whack: ['🎯 Ловец', '20 секунд, у всех одинаковые мишени, побеждает больше очков', 'очков'], math: ['🔢 Блиц-счёт', '30 секунд, у всех одинаковые примеры, побеждает больше верных ответов', 'ответов'],
+      swarm: ['🧛 Рой', '75 секунд, у всех одинаковые волны и улучшения, побеждает больше очков', 'очков'], brick: ['🧱 Неон-брейк', '90 секунд, у всех одинаковые уровни и бонусы, побеждает больше очков', 'очков'] };
     const OVCSS = 'position:fixed;inset:0;z-index:100;background:#18181b;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;user-select:none;touch-action:manipulation;overflow-y:auto';
     let lobby = null, ONLINE = {}, D = null;
     const myName = () => currentProfile?.username || 'игрок';
