@@ -706,7 +706,7 @@ async function parseArchive(zip, prevFollowers, hintUser) {
 
     let unreadMsgs = 0, pendCh = 0;
     let S = null, G = { visits: [], msgs: [] }, hist = [], curTab = 'overview', REQ = [], reqPending = 0, pendingApproveId = null, playBadge = 0, wrYear = null, PL = [], PLN = {}, MYW = [], MYC = [];
-    const TABS = [['overview', '📊 Обзор'], ['followers', '👥 Подписчики'], ['activity', '❤️ Активность'], ['direct', '💬 Direct'], ['growth', '🚀 Продвижение'], ['wrapped', '🎁 Итоги года'], ['play', '🎮 Играть'], ['map', '📍 Карта'], ['guests', '🕵️ Гости'], ['admin', '👑 Админ'], ['requests', '📨 Заявки']];
+    const TABS = [['overview', '📊 Обзор'], ['followers', '👥 Подписчики'], ['dynamics', '📈 Динамика'], ['activity', '❤️ Активность'], ['direct', '💬 Direct'], ['growth', '🚀 Продвижение'], ['cleanup', '🧹 Чистка'], ['wrapped', '🎁 Итоги года'], ['play', '🎮 Играть'], ['map', '📍 Карта'], ['guests', '🕵️ Гости'], ['admin', '👑 Админ'], ['requests', '📨 Заявки']];
     const C = (t, b) => `<div class="card"><div class="h3">${t}</div>${b}</div>`;
     const L = (a, f) => `<ul class="ul">${a && a.length ? a.map(i => `<li>${f(i)}</li>`).join('') : '<li style="color:#a1a1aa;justify-content:center">Пусто</li>'}</ul>`;
     const COV = s => { const r = s.insights?.real, f = s.counts.followers; return r && f < r * 0.9 ? `<div class="note" style="margin-bottom:10px">В архиве ${f} подписчиков из ${r}. Список неполный, поэтому здесь могут быть люди, которые на самом деле подписаны. Запросите экспорт заново: формат JSON, период «Всё время».</div>` : ''; };
@@ -717,6 +717,76 @@ async function parseArchive(zip, prevFollowers, hintUser) {
     const topIdx = (a, n) => a.map((v, i) => [v, i]).sort((x, y) => y[0] - x[0]).slice(0, n).map(x => x[1]);
     const dl = (name, text) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); };
 
+    // ===== ДИНАМИКА, ЦЕЛЬ, МАСТЕР ЧИСТКИ, ЭКСПОРТ =====
+    const fmtD = ms => ms ? new Date(ms).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '';
+    const snapMs = h => h.stats_summary?.uploadedAt || (h.snapshot_date ? Date.parse(h.snapshot_date) : 0) || 0;
+    const snapFol = h => h.stats_summary?.insights?.real || h.stats_summary?.counts?.followers || 0;
+    const goalKey = () => `shp_goal_${activeOwnerId}`;
+    function setGoal() { const n = parseInt(document.getElementById('goal-input')?.value, 10); lsSet(goalKey(), n > 0 ? n : 0); renderTab(); }
+    function lineChart(pts, goal) {
+      if (pts.length < 2) return '';
+      const w = 320, h = 120, p = 10, vs = pts.map(x => x.v).concat(goal ? [goal] : []), lo = Math.min(...vs), hi = Math.max(...vs), rg = Math.max(1, hi - lo);
+      const t0 = pts[0].t, tr = Math.max(1, pts[pts.length - 1].t - t0);
+      const X = t => (p + (t - t0) / tr * (w - 2 * p)).toFixed(1), Y = val => (h - p - (val - lo) / rg * (h - 2 * p)).toFixed(1);
+      const path = pts.map((q, i) => (i ? 'L' : 'M') + X(q.t) + ' ' + Y(q.v)).join(' ');
+      const gl = goal ? `<line x1="${p}" x2="${w - p}" y1="${Y(goal)}" y2="${Y(goal)}" stroke="#a1a1aa" stroke-dasharray="4 4"/>` : '';
+      return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block">${gl}<path d="${path}" fill="none" stroke="#db2777" stroke-width="2"/>${pts.map(q => `<circle cx="${X(q.t)}" cy="${Y(q.v)}" r="3" fill="#db2777"/>`).join('')}</svg><div class="lbl"><span>${fmtD(pts[0].t)} · ${pts[0].v}</span><span>${fmtD(pts[pts.length - 1].t)} · ${pts[pts.length - 1].v}</span></div>`;
+    }
+    function tabDynamics() {
+      const sn = hist.filter(h => h.stats_summary?.v).slice().reverse();          // старые → новые
+      const goal = lsGet(goalKey(), 0), pts = sn.map(h => ({ t: snapMs(h), v: snapFol(h) })).filter(q => q.t && q.v), cur = pts.length ? pts[pts.length - 1].v : 0;
+      let fc = '';
+      if (goal && cur >= goal) fc = `🎉 Цель ${goal} достигнута!`;
+      else if (goal && pts.length > 1) {
+        const days = (pts[pts.length - 1].t - pts[0].t) / 864e5, rate = days >= 1 ? (cur - pts[0].v) / days : 0;
+        fc = rate > 0 ? `Темп: ≈${(rate * 7).toFixed(1)} в неделю. До цели ${goal - cur}, при таком темпе — примерно ${fmtD(Date.now() + (goal - cur) / rate * 864e5)}.` : days < 1 ? 'Между загрузками прошло меньше суток — темп пока не посчитать.' : 'Пока прироста нет — прогноз появится, когда подписчиков станет больше.';
+      } else if (goal) fc = 'Загрузите ещё один архив позже — посчитаю темп роста и дату достижения цели.';
+      const goalCard = C('🎯 Цель и прогноз', `<div style="display:flex;gap:6px;margin-bottom:10px"><input id="goal-input" type="number" min="1" inputmode="numeric" class="input-field" placeholder="Сколько подписчиков хотите?" value="${goal || ''}"><button class="btn-dark" onclick="setGoal()">Задать</button></div>${fc ? `<div class="tip">${esc(fc)}</div>` : ''}${lineChart(pts, goal) || '<p style="font-size:12px;color:#71717a">График появится после второй загрузки архива.</p>'}`);
+      const sMeta = h => h.stats_summary, okRow = h => sMeta(h).baseline === true || (sMeta(h).baseline === undefined && (sMeta(h).newFollowers || []).length + (sMeta(h).unfollowers || []).length > 0);
+      const jr = sn.slice().reverse().filter(okRow).map(h => { const m = sMeta(h), n = m.newFollowers || [], l = m.unfollowers || [];
+        return `<details style="border-bottom:1px solid #f4f4f5;padding:8px 0"><summary style="cursor:pointer;font-size:13px">${fmtD(snapMs(h))} <b style="color:#059669">+${n.length}</b> <b style="color:#e11d48">−${l.length}</b>${m.sameAsPrev ? ' <small style="color:#a1a1aa">тот же архив</small>' : ''}</summary><div style="margin-top:8px;font-size:12px;line-height:1.7">${n.length ? '<div>➕ ' + n.map(U).join(', ') + '</div>' : ''}${l.length ? '<div>➖ ' + l.map(U).join(', ') + '</div>' : ''}${n.length + l.length ? '' : '<div style="color:#a1a1aa">Без изменений</div>'}</div></details>`; });
+      const left = new Map(), back = new Set();
+      sn.forEach((h, i) => { const m = sMeta(h); (m.newFollowers || []).forEach(u => { if (left.has(u) && left.get(u) < i) { back.add(u); left.delete(u); } }); (m.unfollowers || []).forEach(u => { left.set(u, i); back.delete(u); }); });
+      const age = S?.uploadedAt ? Math.floor((Date.now() - S.uploadedAt) / 864e5) : null;
+      const fresh = age == null ? '' : age >= 10 ? `Последняя загрузка была ${age} дн. назад — пора запросить свежий архив, иначе список отписавшихся устареет.` : `Последняя загрузка: ${age === 0 ? 'сегодня' : age + ' дн. назад'}. Оптимально обновлять раз в 1–2 недели.`;
+      return `<div class="grid2">${goalCard}${C('🔔 Свежесть данных', `<div class="tip">${esc(fresh || 'Загрузите архив, чтобы видеть динамику.')}</div><p style="font-size:11px;color:#a1a1aa;margin-top:8px">Instagram даёт архив как снимок на момент запроса: изменения видны только между двумя разными выгрузками.</p>`)}
+        ${C('📜 Журнал всех загрузок', jr.length ? jr.join('') : '<p style="font-size:12px;color:#71717a">Пока одна загрузка — журнал появится после второй, свежей выгрузки.</p>')}
+        ${C(`🚪 Ушли и не вернулись (${left.size})`, L([...left.keys()].reverse(), U))}${C(`↩️ Отписались и вернулись (${back.size})`, L([...back], U))}</div>`;
+    }
+    const CL = { skip: 0, hist: [] };
+    const clKey = () => `shp_clean_${activeOwnerId}`, clDayKey = () => `shp_cleanday_${activeOwnerId}`;
+    const clQueue = () => { const dec = lsGet(clKey(), {}); return (S?.cleanup || []).filter(u => !dec[u]); };
+    function clAct(kind) {
+      const q = clQueue(); if (!q.length) return; const u = q[CL.skip % q.length], dec = lsGet(clKey(), {}); dec[u] = kind; lsSet(clKey(), dec); CL.hist.push({ u, kind });
+      if (kind === 'done') { const today = new Date().toISOString().slice(0, 10), dd = lsGet(clDayKey(), {}); if (dd.d === today) dd.n = (dd.n || 0) + 1; else { dd.d = today; dd.n = 1; } lsSet(clDayKey(), dd); }
+      renderTab();
+    }
+    function clSkip() { CL.skip++; renderTab(); }
+    function clUndo() {
+      const last = CL.hist.pop(); if (!last) return; const dec = lsGet(clKey(), {}); delete dec[last.u]; lsSet(clKey(), dec);
+      if (last.kind === 'done') { const dd = lsGet(clDayKey(), {}); if (dd.n > 0) { dd.n--; lsSet(clDayKey(), dd); } }
+      CL.skip = Math.max(0, clQueue().indexOf(last.u)); renderTab();
+    }
+    function clReset() { if (!confirm('Сбросить все отметки мастера чистки?')) return; lsSet(clKey(), {}); CL.hist = []; CL.skip = 0; renderTab(); }
+    function tabCleanup() {
+      const s = S, dec = lsGet(clKey(), {}), q = clQueue(), total = s.cleanupTotal ?? s.cleanup.length, vals = Object.values(dec);
+      const done = vals.filter(x => x === 'done').length, keep = vals.filter(x => x === 'keep').length, dd = lsGet(clDayKey(), {}), today = dd.d === new Date().toISOString().slice(0, 10) ? dd.n || 0 : 0;
+      const u = q.length ? q[CL.skip % q.length] : null, shown = s.cleanup.length, pct = shown ? Math.round((shown - q.length) / shown * 100) : 0;
+      const card = u ? `<div style="text-align:center;padding:10px 0"><div style="font-size:11px;color:#a1a1aa">Осталось в очереди: ${q.length}</div><div style="font-size:24px;font-weight:700;margin:10px 0;word-break:break-all">@${esc(u)}</div>
+          <a class="btn-light" style="display:inline-block;text-decoration:none;margin-bottom:12px" href="https://instagram.com/${encodeURIComponent(u)}" target="_blank" rel="noopener">Открыть профиль ↗</a>
+          <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn-dark" onclick="clAct('done')">✅ Отписался</button><button class="btn-light" onclick="clAct('keep')">💚 Оставить</button><button class="btn-light" onclick="clSkip()">⏭ Пропустить</button></div>
+          ${CL.hist.length ? '<div style="margin-top:12px"><button class="btn-rose-light" onclick="clUndo()">↶ Отменить последнее</button></div>' : ''}</div>`
+        : `<div style="text-align:center;padding:16px;font-size:14px">🎉 Очередь пуста.${total > shown ? ` Показаны первые ${shown} из ${total}, остальные подтянутся после следующей загрузки архива.` : ''}</div>`;
+      return `<div class="grid2">${C('🧹 Мастер чистки подписок', `<p style="font-size:12px;color:#71717a;margin-bottom:10px">Аккаунты, на которые вы подписаны, а они на вас нет, и вы с ними не взаимодействовали. Открывайте по одному, отписывайтесь в Instagram и отмечайте здесь.</p><div style="height:6px;background:#f4f4f5;border-radius:99px"><div style="width:${pct}%;height:100%;background:#db2777;border-radius:99px"></div></div>${card}`)}
+        ${C('Прогресс', `<div class="tip">Отписались сегодня (по вашим отметкам): <b>${today}</b></div><div class="tip">Всего отмечено «отписался»: <b>${done}</b> · оставлено: <b>${keep}</b></div><div class="tip" style="color:#92400e">Instagram может временно ограничить аккаунт за слишком быстрые массовые отписки. Ориентир по опыту пользователей — не больше 20–30 в час с паузами (официальных лимитов Instagram не публикует).</div><div class="tip" style="color:#71717a">Отметки хранятся только в этом браузере и сами Instagram не меняют. Результат проверит следующая загрузка архива.</div>${vals.length ? '<button class="btn-light" style="margin-top:10px" onclick="clReset()">Сбросить отметки</button>' : ''}`)}</div>`;
+    }
+    function exportLists() {
+      const s = S, rows = [['список', 'аккаунт']], add = (name, a) => (a || []).forEach(u => rows.push([name, u]));
+      add('вы подписаны, они нет', s.notFollowingBack); add('подписаны на вас, вы нет', s.fans); add('новые с прошлой загрузки', s.newFollowers); add('отписались с прошлой загрузки', s.unfollowers); add('без вашего взаимодействия', s.silentFollowers); add('кандидаты на чистку', s.cleanup);
+      const csv = '\ufeff' + rows.map(r => r.map(x => '"' + String(x).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'shpienka-lists-' + new Date().toISOString().slice(0, 10) + '.csv'; a.click();
+    }
+
     async function loadUserData(ownerId, username) {
       document.getElementById('dash-username').textContent = '@' + (username || 'user');
       document.getElementById('share-link').textContent = `${location.origin}${location.pathname.replace(/index\.html$/, '')}?u=${username || 'user'}`;
@@ -726,7 +796,7 @@ async function parseArchive(zip, prevFollowers, hintUser) {
         db.from('ig_analytics').select('snapshot_date,stats_summary').eq('owner_id', ownerId).order('snapshot_date', { ascending: false }).limit(30)
       ]);
       G = { visits: v.data || [], msgs: m.data || [] };
-      hist = a.data || [];
+      hist = (a.data || []).slice().sort((x, y) => (y.stats_summary?.uploadedAt || 0) - (x.stats_summary?.uploadedAt || 0));
       S = hist[0]?.stats_summary || null;
       if (['admin', 'requests'].includes(curTab) && currentProfile?.role !== 'admin') curTab = 'overview';
       renderAll();
@@ -735,13 +805,18 @@ async function parseArchive(zip, prevFollowers, hintUser) {
     function renderCards() {
       const s = S?.v ? S : null, c = s?.counts || {}, real = s?.insights?.real;
       const items = [['Подписчики', s ? (real || c.followers) : '—', real && real !== c.followers ? 'в архиве: ' + c.followers : ''], ['Подписки', c.following ?? '—'], ['Взаимные', c.mutual ?? '—'],
-        ['Не взаимно', s?.notFollowingBack.length ?? '—'], ['Ваши фанаты', s?.fans.length ?? '—'], ['Новые / ушли', s ? `+${s.newFollowers.length} / −${s.unfollowers.length}` : '—'],
+        ['Не взаимно', s?.notFollowingBack.length ?? '—'], ['Ваши фанаты', s?.fans.length ?? '—'], ['Новые / ушли', ...(!s ? ['—', ''] : s.baseline === false ? ['—', 'нужна ещё одна загрузка'] : [`+${s.newFollowers.length} / −${s.unfollowers.length}`, s.sameAsPrev ? 'тот же архив, что в прошлый раз' : s.prevAt ? 'с ' + fmtD(s.prevAt) : ''])],
         ['Сообщений Direct', c.messages ?? '—'], ['Переходов', G.visits.length], ['Анонимок', G.msgs.length]];
       document.getElementById('stats-cards').innerHTML = items.map(([t, v, sub]) => `<div class="card stat"><small>${t}</small><b>${esc(v)}</b>${sub ? `<small style="text-transform:none">${esc(sub)}</small>` : ''}</div>`).join('');
       const n = document.getElementById('ig-note');
-      let txt = '';
-      if (S && !S.v) txt = 'Это снимок старого формата. Загрузите ZIP заново — появятся все разделы.';
-      else if (s && real && real > c.followers * 1.2) txt = `Instagram показывает ${real} подписчиков, а в архив попало только ${c.followers}. Это ограничение выгрузки: при запросе данных выберите формат JSON и период «Всё время», тогда списки (отписки, не взаимно, фанаты) станут точнее. Общее число взято из раздела Insights.`;
+      const nt = [];
+      if (S && !S.v) nt.push('Это снимок старого формата. Загрузите ZIP заново — появятся все разделы.');
+      else if (s) {
+        if (real && real > c.followers * 1.2) nt.push(`Instagram показывает ${real} подписчиков, а в архив попало только ${c.followers}. Это ограничение выгрузки: при запросе данных выберите формат JSON и период «Всё время», тогда списки (отписки, не взаимно, фанаты) станут точнее. Общее число взято из раздела Insights.`);
+        if (s.sameAsPrev) nt.push('Список подписчиков в этом архиве совпал с прошлой загрузкой, поэтому «Новые / ушли» = 0. Архив Instagram — снимок на момент запроса: чтобы увидеть перемены, запросите новую выгрузку (Instagram → Центр аккаунтов → Ваша информация и разрешения → Скачать информацию, формат JSON).');
+        else if (s.archiveMs && Date.now() - s.archiveMs > 2 * 864e5) nt.push(`По датам файлов архив сформирован ${fmtD(s.archiveMs)} (${Math.floor((Date.now() - s.archiveMs) / 864e5)} дн. назад): всё, что случилось позже, в нём не видно.`);
+      }
+      const txt = nt.join(' ');
       n.textContent = txt; n.classList.toggle('hidden', !txt);
     }
     function buildTabs() {
@@ -758,7 +833,7 @@ async function parseArchive(zip, prevFollowers, hintUser) {
       if (curTab === 'play') { tabPlay(); return; }
       if (curTab === 'map') { tabMap(); return; }
       if (!S?.v) { b.innerHTML = C('Нет данных', '<p style="font-size:13px;color:#71717a">Нажмите «Загрузить ZIP архив Instagram» (формат JSON).</p>'); return; }
-      b.innerHTML = { overview: tabOverview, followers: tabFollowers, activity: tabActivity, direct: tabDirect, growth: tabGrowth, wrapped: tabWrapped }[curTab]();
+      b.innerHTML = { overview: tabOverview, followers: tabFollowers, dynamics: tabDynamics, activity: tabActivity, direct: tabDirect, growth: tabGrowth, cleanup: tabCleanup, wrapped: tabWrapped }[curTab]();
     }
     function score(s) {
       let v = 100; const t = [], a = s.activity, c = s.counts, real = s.insights.real || c.followers, bio = (s.profile.bio || '').trim();
@@ -786,7 +861,7 @@ async function parseArchive(zip, prevFollowers, hintUser) {
       return `<div class="grid2">${intro}${C('➕ Новые с прошлой загрузки', L(s.newFollowers, U))}${C('➖ Отписались с прошлой загрузки', L(s.unfollowers, U))}
         ${C(`Вы подписаны, они — нет (${s.notFollowingBack.length})`, COV(s) + L(s.notFollowingBack, U))}${C(`Подписаны на вас, вы — нет (${s.fans.length})`, COV(s) + L(s.fans, U))}
         ${C('Самые старые подписчики', L(s.oldestFollowers, o => U(o.username) + `<small>${esc(o.date)}</small>`))}${C(`Близкие друзья (${s.closeFriends.length})`, L(s.closeFriends, U))}
-        ${C(`Чёрный список (${s.blockedUsers.length})`, L(s.blockedUsers, b => U(b.username) + `<small>${esc(b.date)}</small>`))}${C(`Входящие заявки (${s.pending.length})`, L(s.pending, b => U(b.username) + `<small>${esc(b.date)}</small>`))}</div>`;
+        ${C(`Чёрный список (${s.blockedUsers.length})`, L(s.blockedUsers, b => U(b.username) + `<small>${esc(b.date)}</small>`))}${C(`Входящие заявки (${s.pending.length})`, L(s.pending, b => U(b.username) + `<small>${esc(b.date)}</small>`))}${C('⬇ Экспорт', '<p style="font-size:12px;color:#71717a;margin-bottom:10px">Все списки одним файлом CSV (открывается в Excel и Google Таблицах).</p><button class="btn-dark" onclick="exportLists()">Скачать CSV</button>')}</div>`;
     }
     function tabActivity() {
       const s = S, fl = ([u, n, f]) => U(u) + `<small>${n} ${f ? '✓ подписан' : ''}</small>`;
@@ -879,25 +954,26 @@ async function parseArchive(zip, prevFollowers, hintUser) {
     // Склеиваем всё, что выбрал пользователь (ZIP, несколько ZIP, .json, папка), в один «архив»
     async function collectArchive(fileList, setStatus) {
       const entries = [], skipped = [];
-      let zips = 0, loose = 0;
+      let zips = 0, loose = 0, archiveMs = 0;
+      const plausible = ms => ms > Date.parse('2012-01-01') && ms < Date.now() + 864e5;
       for (const file of fileList) {
         const name = file.webkitRelativePath || file.name;
         if (/\.json$/i.test(file.name)) {
           const rel = file.webkitRelativePath || guessIgPath(file.name);
           entries.push({ name: rel, dir: false, async: () => file.text() });
-          loose++;
+          loose++; if (plausible(file.lastModified)) archiveMs = Math.max(archiveMs, file.lastModified);
         } else if (/\.(zip)$/i.test(file.name) || /zip/i.test(file.type) || !/\.[a-z0-9]{2,5}$/i.test(file.name)) {
           setStatus(`Читаю ${file.name}…`);
           try {
             const z = await JSZip.loadAsync(file);
-            Object.values(z.files).forEach(f => { if (!f.dir) entries.push(f); });
+            Object.values(z.files).forEach(f => { if (!f.dir) { entries.push(f); const ms = f.date ? +f.date : 0; if (plausible(ms)) archiveMs = Math.max(archiveMs, ms); } });
             zips++;
           } catch (err) { skipped.push(file.name); }
         } else if (!/\.(jpe?g|png|gif|webp|heic|mp4|mov|html?|txt|pdf)$/i.test(file.name)) {
           skipped.push(file.name);
         }
       }
-      return { zip: { files: Object.assign({}, entries) }, zips, loose, skipped };
+      return { zip: { files: Object.assign({}, entries) }, zips, loose, skipped, archiveMs };
     }
 
     async function handleZipUpload(e) {
@@ -908,7 +984,7 @@ async function parseArchive(zip, prevFollowers, hintUser) {
       let stage = 'чтение файлов';
       try {
         setStatus('Читаю выбранные файлы…');
-        const { zip, zips, loose, skipped } = await collectArchive(picked, setStatus);
+        const { zip, zips, loose, skipped, archiveMs } = await collectArchive(picked, setStatus);
         const jsonCount = Object.values(zip.files).filter(f => /\.json$/i.test(f.name)).length;
         if (!jsonCount) throw new Error(skipped.length
           ? `Не удалось открыть: ${skipped.join(', ')}. Выберите ZIP-архив Instagram целиком или файлы .json из него.`
@@ -916,10 +992,13 @@ async function parseArchive(zip, prevFollowers, hintUser) {
 
         stage = 'загрузка прошлого снимка';
         setStatus('Загружаю прошлый снимок…');
-        let prevFollowers = [];
+        let prevFollowers = [], prevAt = 0;
         try {
-          const { data: prev } = await db.from('ig_analytics').select('followers_list').eq('owner_id', activeOwnerId).order('snapshot_date', { ascending: false }).limit(1);
-          prevFollowers = prev?.[0]?.followers_list || [];
+          // snapshot_date может быть просто датой (без времени): две загрузки за день неразличимы, поэтому берём несколько и выбираем по собственной метке uploadedAt
+          const { data: rows } = await db.from('ig_analytics').select('followers_list,snapshot_date,stats_summary').eq('owner_id', activeOwnerId).order('snapshot_date', { ascending: false }).limit(5);
+          const best = (rows || []).slice().sort((a, b) => (b.stats_summary?.uploadedAt || 0) - (a.stats_summary?.uploadedAt || 0))[0];
+          prevFollowers = best?.followers_list || [];
+          prevAt = best?.stats_summary?.uploadedAt || (best?.snapshot_date ? Date.parse(best.snapshot_date) : 0) || 0;
         } catch (_) {}
 
         stage = 'разбор данных Instagram';
@@ -933,11 +1012,15 @@ async function parseArchive(zip, prevFollowers, hintUser) {
         stage = 'сохранение в базу';
         setStatus('Сохраняю статистику…');
         const { _followers, ...stats } = summary;
+        const pset = new Set(prevFollowers), cur = _followers || [];
+        stats.uploadedAt = Date.now(); stats.baseline = pset.size > 0; stats.prevAt = pset.size ? prevAt : 0;
+        stats.sameAsPrev = pset.size > 0 && cur.length === pset.size && cur.every(u => pset.has(u));
+        if (archiveMs) stats.archiveMs = archiveMs;
         const { error: insErr } = await db.from('ig_analytics').insert({ owner_id: activeOwnerId, followers_list: _followers || [], stats_summary: stats });
         if (insErr) throw insErr;
 
-        setStatus('✅ Готово! Обновляю страницу…');
-        setTimeout(() => location.reload(), 600);
+        setStatus(stats.sameAsPrev ? '✅ Сохранено. Но список подписчиков в этом архиве совпал с прошлой загрузкой — значит это тот же снимок. Для новых данных запросите свежую выгрузку в Instagram.' : '✅ Готово! Обновляю страницу…');
+        setTimeout(() => location.reload(), stats.sameAsPrev ? 2500 : 600);
       } catch (err) {
         console.error('Ошибка архива (' + stage + '):', err);
         input.value = '';
@@ -998,7 +1081,9 @@ async function parseArchive(zip, prevFollowers, hintUser) {
       swarm: ['🧛 Рой', '75 секунд выживания: беги, кроши рой, собирай кристаллы и прокачивай героя', 'очк.'],
       brick: ['🧱 Неон-брейк', '90 секунд арканоида: бонусы, лазер, мультишар, комбо множит очки', 'очк.'],
       rush: ['🌆 Неон-забег', '60 секунд 3D-бега: свайпы, прыжки, подкаты, монеты', 'очк.'],
-      swing: ['🕸️ Паутина', '60 секунд качелей над лавой: цепляйся, раскачивайся, лови звёзды', 'очк.']
+      swing: ['🕸️ Паутина', '60 секунд качелей над лавой: цепляйся, раскачивайся, лови звёзды', 'очк.'],
+      rhythm: ['🎵 Неон-ритм', '60 секунд: жми дорожки в такт, каждая нота — часть мелодии, комбо множит очки', 'очк.'],
+      orbit: ['🪐 Орбита', '60 секунд и 3 жизни: прыгай по орбитам планет, лови звёзды, облетай чёрные дыры', 'очк.']
     };
     const outcome = (c, me) => { if (c.status !== 'done') return null; const a = c.from_score, b = c.to_score; if (a === b) return 'draw'; const fw = GAMES[c.game]?.[3] ? a < b : a > b; return fw === (c.from_id === me) ? 'win' : 'lose'; };
     async function loadPlay() {
@@ -1813,6 +1898,179 @@ async function parseArchive(zip, prevFollowers, hintUser) {
       return () => { stop(); timers.forEach(clearTimeout); v.ov.removeEventListener('pointerdown', pd); document.removeEventListener('pointerup', pu); document.removeEventListener('pointercancel', pu); document.removeEventListener('keydown', kd); document.removeEventListener('keyup', ku); restore(); };
     };
 
+    // ---------- 🎵 НЕОН-РИТМ: 4 дорожки, мелодию играешь сам ----------
+    GE.rhythm = v => {
+      const [W, H] = gsize(400), { cx, restore } = mkCv(v, W, H, 'Жми дорожку, когда нота касается линии. Каждая нота — звук мелодии. Чем длиннее комбо, тем выше множитель (до ×5). Не мажь по пустым дорожкам!');
+      const BPM = 124, SB = 60 / BPM, STEP = SB / 2, FALL = 1.5, LEAD = 2.4, BARS = 30, TOTAL = BARS * 8, END = LEAD + TOTAL * STEP + 1.2, LN = 4, LW = W / LN, HY = H - 80;
+      const COL = ['#f472b6', '#22d3ee', '#fde047', '#4ade80'], PITCH = [440, 523.25, 587.33, 659.25], ROOT = [110, 87.31, 130.81, 98], ARP = [1, 1.25, 1.5, 2];
+      const notes = [], parts = [], fl = [0, 0, 0, 0], timers = [], cnt = [0, 0, 0];
+      let last = -1, score = 0, combo = 0, best = 0, miss = 0, ns = 0, lp = 0, over = false, jt = null, ct = 0;
+      for (let st = 0; st < TOTAL; st++) {                                   // нотная карта: целиком из v.rnd, у всех игроков одинаковая
+        const bar = Math.floor(st / 8), k = st % 8, pr = st / TOTAL, strong = k === 0 || k === 4, off = k % 2 === 1;
+        if (bar < 2 && off) continue;
+        if (!(strong || v.rnd() < (.3 + pr * .35) * (off ? .55 : 1))) continue;
+        const ln = v.rnd() < .12 && last >= 0 ? last : (Math.max(0, last) + 1 + Math.floor(v.rnd() * 3)) % LN;
+        notes.push({ t: LEAD + st * STEP, ln, hit: false, miss: false }); last = ln;
+        if (k === 0 && bar >= 3 && bar % (pr > .5 ? 2 : 4) === 3) notes.push({ t: LEAD + st * STEP, ln: (ln + 2) % LN, hit: false, miss: false });
+      }
+      const t0 = performance.now(), clock = () => (performance.now() - t0) / 1000, mult = () => 1 + Math.min(4, Math.floor(combo / 10));
+      const music = n => {                                                   // ударные, бас и арпеджио играют сами, ноты игрока поверх
+        const bar = Math.floor(n / 8), root = ROOT[bar % 4];
+        if (n % 2 === 0) { tone(62, .16, 'sine', .22); tone(root, .22, 'sawtooth', .05); } else tone(9000, .025, 'square', .012);
+        tone(root * 4 * ARP[n % 4], .1, 'triangle', .02);
+      };
+      const burst = (x, y, c, k) => { for (let i = 0; i < k; i++) { const a = Math.random() * 6.283, sp = 40 + Math.random() * 120; parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, l: 1, c }); } };
+      const tap = ln => {
+        if (over) return; const tt = clock(); fl[ln] = 1; let b = null, bd = 9;
+        for (const n of notes) { if (n.ln !== ln || n.hit || n.miss) continue; const d = Math.abs(n.t - tt); if (d < bd) { bd = d; b = n; } if (n.t - tt > .3) break; }
+        if (!b || bd > .35) { if (combo > 0) { combo = 0; jt = { txt: 'Мимо дорожки', c: '#f87171', l: 1 }; } tone(150, .06, 'square', .03); return; }
+        if (bd > .19) return;
+        b.hit = true; combo++; best = Math.max(best, combo);
+        const g = bd <= .06 ? 0 : bd <= .11 ? 1 : 2; cnt[g]++; score += [100, 70, 40][g] * mult();
+        jt = { txt: ['PERFECT', 'GREAT', 'GOOD'][g], c: ['#fde047', '#4ade80', '#93c5fd'][g], l: 1 }; ct = 1;
+        tone(PITCH[ln], .22, 'triangle', .1); tone(PITCH[ln] * 2, .12, 'sine', .035);
+        burst(ln * LW + LW / 2, HY, COL[ln], g === 0 ? 14 : 8);
+      };
+      const rr = (x, y, w, h, r) => { cx.beginPath(); cx.moveTo(x + r, y); cx.arcTo(x + w, y, x + w, y + h, r); cx.arcTo(x + w, y + h, x, y + h, r); cx.arcTo(x, y + h, x, y, r); cx.arcTo(x, y, x + w, y, r); cx.closePath(); };
+      const draw = tt => {
+        const g = cx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0a0818'); g.addColorStop(1, '#1e1040'); cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+        const glow = Math.min(1, combo / 40), beat = tt > LEAD ? 1 - (((tt - LEAD) / SB) % 1) : 0;
+        for (let i = 0; i < LN; i++) { cx.fillStyle = COL[i]; cx.globalAlpha = .05 + fl[i] * .32 + glow * .07; cx.fillRect(i * LW, 0, LW, H); cx.globalAlpha = .14; cx.fillRect(i * LW, 0, 1, H); }
+        cx.globalAlpha = .4 + beat * .6; cx.strokeStyle = '#fff'; cx.lineWidth = 3; cx.beginPath(); cx.moveTo(0, HY); cx.lineTo(W, HY); cx.stroke(); cx.globalAlpha = 1;
+        for (let i = 0; i < LN; i++) { cx.strokeStyle = COL[i]; cx.globalAlpha = .55 + fl[i] * .45; cx.lineWidth = 2; cx.beginPath(); cx.arc(i * LW + LW / 2, HY, 19 + fl[i] * 4, 0, 6.283); cx.stroke(); }
+        cx.globalAlpha = 1;
+        for (const n of notes) {
+          if (n.hit) continue; const y = HY - (n.t - tt) / FALL * (HY + 20); if (y < -24 || y > H + 24) continue;
+          if (n.miss) { cx.globalAlpha = .25; cx.fillStyle = '#71717a'; cx.shadowBlur = 0; } else { cx.globalAlpha = 1; cx.fillStyle = COL[n.ln]; cx.shadowColor = COL[n.ln]; cx.shadowBlur = 12; }
+          rr(n.ln * LW + 6, y - 9, LW - 12, 18, 9); cx.fill();
+        }
+        cx.shadowBlur = 0; cx.globalAlpha = 1;
+        for (const q of parts) { cx.globalAlpha = Math.max(0, q.l); cx.fillStyle = q.c; cx.fillRect(q.x - 2, q.y - 2, 4, 4); } cx.globalAlpha = 1;
+        cx.textAlign = 'center'; cx.textBaseline = 'middle';
+        if (combo >= 3) { cx.font = `700 ${40 + ct * 8}px Inter, sans-serif`; cx.fillStyle = `rgba(255,255,255,${.22 + ct * .3})`; cx.fillText(String(combo), W / 2, H * .3); cx.font = '600 11px Inter, sans-serif'; cx.fillStyle = 'rgba(255,255,255,.6)'; cx.fillText('КОМБО', W / 2, H * .3 + 34); }
+        if (jt && jt.l > 0) { cx.globalAlpha = Math.min(1, jt.l * 1.6); cx.font = '700 18px Inter, sans-serif'; cx.fillStyle = jt.c; cx.fillText(jt.txt, W / 2, HY - 46 - (1 - jt.l) * 14); cx.globalAlpha = 1; }
+        if (tt < LEAD - .3) { cx.font = '700 22px Inter, sans-serif'; cx.fillStyle = '#fff'; cx.fillText('Приготовься…', W / 2, H * .45); }
+        cx.fillStyle = '#db2777'; cx.fillRect(0, 0, W * Math.max(0, Math.min(1, tt / END)), 3);
+        cx.font = '700 16px Inter, sans-serif'; cx.textBaseline = 'top'; cx.fillStyle = '#fff'; cx.textAlign = 'left'; cx.fillText(String(score), 8, 10); cx.textAlign = 'right'; cx.fillStyle = glow > .5 ? '#fde047' : '#fff'; cx.fillText('×' + mult(), W - 8, 10);
+        if (over) { cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.font = '700 26px Inter, sans-serif'; cx.fillStyle = '#fff'; cx.fillText('Финиш!', W / 2, H * .4); cx.font = '600 13px Inter, sans-serif'; cx.fillText(`PERFECT ${cnt[0]} · GREAT ${cnt[1]} · GOOD ${cnt[2]} · мимо ${miss}`, W / 2, H * .4 + 28); cx.fillText(`лучшее комбо ${best}`, W / 2, H * .4 + 48); }
+      };
+      const stop = gloop(dt => {
+        const tt = clock();
+        while (ns < TOTAL + 4 && LEAD + ns * STEP <= tt + .01) { if (LEAD + ns * STEP > tt - .3) music(ns); ns++; }
+        for (const n of notes) if (!n.hit && !n.miss && tt - n.t > .19) { n.miss = true; miss++; if (combo >= 5) tone(90, .2, 'sawtooth', .07); combo = 0; jt = { txt: 'Мимо', c: '#f87171', l: 1 }; }
+        for (let i = 0; i < LN; i++) fl[i] = Math.max(0, fl[i] - dt * 4);
+        for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 300 * dt; q.l -= dt * 2.2; }
+        for (let i = parts.length - 1; i >= 0; i--) if (parts[i].l <= 0) parts.splice(i, 1);
+        if (jt) jt.l -= dt * 1.8; ct = Math.max(0, ct - dt * 5);
+        if (tt - lp >= 1) { lp = tt; v.prog(score); }
+        if (!over && tt >= END) { over = true; timers.push(setTimeout(() => v.end(score), 1600)); }
+        // @dbg
+        draw(tt);
+      });
+      const cv = v.box.querySelector('#gc');
+      const pd = e => { if (e.target.closest && e.target.closest('button')) return; e.preventDefault(); const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width; if (x < 0 || x >= 1) return; tap(Math.floor(x * LN)); };
+      const KEYS = { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3, ArrowLeft: 0, ArrowDown: 1, ArrowUp: 2, ArrowRight: 3 };
+      const kd = e => { const l = KEYS[e.code]; if (l == null || e.repeat) return; e.preventDefault(); tap(l); };
+      v.ov.addEventListener('pointerdown', pd); document.addEventListener('keydown', kd);
+      return () => { stop(); timers.forEach(clearTimeout); v.ov.removeEventListener('pointerdown', pd); document.removeEventListener('keydown', kd); restore(); };
+    };
+
+    // ---------- 🪐 ОРБИТА: прыгай с планеты на планету ----------
+    GE.orbit = v => {
+      const [W, H] = gsize(380), { cx, restore } = mkCv(v, W, H, 'Корабль кружит вокруг планеты. Тапни — он улетит по касательной (пунктир). Попади в орбиту следующей планеты, лови ★, облетай чёрные дыры. Серия захватов поднимает множитель.');
+      const DUR = 60, VF = 280, VO = 180, HUES = [330, 190, 45, 150, 270, 20], timers = [], planets = [], stars = [], holes = [], parts = [], trail = [];
+      let t = 0, lives = 3, score = 0, streak = 0, over = false, msg = '', mt = 0, cam = 0, idx = 0, lp = 0, shake = 0;
+      const ship = { mode: 'orbit', pl: null, ang: Math.PI * .75, dir: 1, x: 0, y: 0, vx: 0, vy: 0, from: null, free: true };
+      const mult = () => Math.min(5, 1 + Math.floor(streak / 3));
+      const addPlanet = () => {                                              // мир строится только из v.rnd по порядку: у всех игроков одинаковый
+        const k = planets.length, d = Math.min(1, k / 45), r = k === 0 ? 22 : 22 - d * 9 + v.rnd() * 4, ro = r + 22;
+        let x = W / 2, y = 0;
+        if (k) {
+          const L = planets[k - 1], dist = 120 + d * 55 + v.rnd() * 30, a = (v.rnd() - .5) * 1.9;
+          x = L.x + Math.sin(a) * dist; if (x < ro + 6 || x > W - ro - 6) x = L.x - Math.sin(a) * dist;
+          x = Math.max(ro + 6, Math.min(W - ro - 6, x)); y = Math.min(L.y - 85, L.y - Math.cos(a) * dist);
+          const mx = (L.x + x) / 2, my = (L.y + y) / 2, nx = -(y - L.y), ny = x - L.x, nl = Math.hypot(nx, ny) || 1, sd = v.rnd() < .5 ? -1 : 1, off = v.rnd();
+          if (k > 1 && v.rnd() < .75) stars.push({ x: mx + nx / nl * 28 * sd * off, y: my + ny / nl * 28 * sd * off, got: false });
+          if (k > 4 && v.rnd() < .3 + d * .25) holes.push({ x: mx - nx / nl * 58 * sd, y: my - ny / nl * 58 * sd, r: 15 });
+        }
+        planets.push({ x, y, r, ro, hue: HUES[k % 6], got: k === 0, i: k });
+      };
+      while (planets.length < 7) addPlanet();
+      ship.pl = planets[0]; cam = planets[0].y - H * .64;
+      const burst = (x, y, c, k) => { for (let i = 0; i < k; i++) { const a = Math.random() * 6.283, sp = 30 + Math.random() * 110; parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, l: 1, c }); } };
+      const finish = () => { if (over) return; over = true; msg = lives <= 0 ? 'Корабль потерян' : 'Время вышло!'; mt = 9; timers.push(setTimeout(() => v.end(score), 1300)); };
+      const hurt = why => {
+        if (over) return; lives--; streak = 0; shake = .4; msg = why; mt = 1.2; tone(110, .4, 'sawtooth', .14); burst(ship.x, ship.y, '#f87171', 18);
+        ship.mode = 'orbit'; ship.pl = ship.from || planets[0]; trail.length = 0; if (lives <= 0) finish();
+      };
+      const capture = p => {
+        const rx = ship.x - p.x, ry = ship.y - p.y, cr = rx * ship.vy - ry * ship.vx;
+        ship.mode = 'orbit'; ship.pl = p; ship.ang = Math.atan2(ry, rx); ship.dir = cr >= 0 ? 1 : -1; tone(420 + Math.min(streak, 10) * 45, .1, 'triangle', .12);
+        if (!p.got) {
+          p.got = true; streak++; const m = mult(), pts = 10 * m; score += pts; msg = '+' + pts + (m > 1 ? '  ×' + m : ''); mt = .8; idx = Math.max(idx, p.i);
+          while (planets.length < idx + 7) addPlanet(); burst(p.x, p.y, `hsl(${p.hue},90%,65%)`, 12);
+        }
+      };
+      const launch = () => {
+        if (over || ship.mode !== 'orbit') return; const a = ship.ang, d = ship.dir;
+        ship.vx = -Math.sin(a) * d * VF; ship.vy = Math.cos(a) * d * VF; ship.mode = 'fly'; ship.from = ship.pl; ship.free = false; tone(300, .08, 'square', .05);
+      };
+      const step = dt => {
+        t += dt; mt -= dt; shake = Math.max(0, shake - dt);
+        if (ship.mode === 'orbit') { const p = ship.pl; ship.ang += ship.dir * VO / p.ro * dt; ship.x = p.x + Math.cos(ship.ang) * p.ro; ship.y = p.y + Math.sin(ship.ang) * p.ro; }
+        else {
+          ship.x += ship.vx * dt; ship.y += ship.vy * dt;
+          for (const p of planets) {
+            const d = Math.hypot(ship.x - p.x, ship.y - p.y);
+            if (p === ship.from && !ship.free) { if (d > p.ro + 18) ship.free = true; continue; }
+            if (d <= p.ro + 7) { capture(p); break; }
+          }
+          if (ship.mode === 'fly') {
+            for (const h of holes) if (Math.hypot(ship.x - h.x, ship.y - h.y) < h.r + 3) { hurt('Чёрная дыра!'); break; }
+            if (ship.mode === 'fly' && (ship.x < -30 || ship.x > W + 30 || ship.y > cam + H + 30 || ship.y < cam - 120)) hurt('Улетел в космос');
+          }
+        }
+        for (const st of stars) if (!st.got && Math.hypot(ship.x - st.x, ship.y - st.y) < 16) { st.got = true; score += 5; msg = '★ +5'; mt = .6; tone(880 + (score % 5) * 60, .08, 'triangle', .1); burst(st.x, st.y, '#fde047', 8); }
+        trail.push({ x: ship.x, y: ship.y }); if (trail.length > 18) trail.shift();
+        const ref = ship.mode === 'orbit' ? ship.pl : planets[idx]; cam += (ref.y - H * .64 - cam) * Math.min(1, dt * 3);
+        for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.l -= dt * 2; }
+        for (let i = parts.length - 1; i >= 0; i--) if (parts[i].l <= 0) parts.splice(i, 1);
+        if (t - lp >= 1) { lp = t; v.prog(score); }
+        if (!over && t >= DUR) finish();
+      };
+      const draw = () => {
+        const g = cx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#05060f'); g.addColorStop(1, '#1b1040'); cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+        cx.fillStyle = 'rgba(255,255,255,.35)'; for (let i = 0; i < 36; i++) { const k = .1 + (i % 3) * .08; cx.fillRect((i * 83) % W, (((i * 61 - cam * k) % H) + H) % H, 2, 2); }
+        cx.save(); if (shake > 0) cx.translate((Math.random() - .5) * shake * 16, (Math.random() - .5) * shake * 16);
+        const Y = y => y - cam;
+        for (const p of planets) {
+          const y = Y(p.y); if (y < -80 || y > H + 80) continue; const cur = ship.mode === 'orbit' && ship.pl === p;
+          cx.strokeStyle = cur ? '#fff' : `hsla(${p.hue},80%,70%,${p.got ? .55 : .3})`; cx.lineWidth = cur ? 2 : 1.5; cx.setLineDash([5, 5]); cx.beginPath(); cx.arc(p.x, y, p.ro, 0, 6.283); cx.stroke(); cx.setLineDash([]);
+          const rg = cx.createRadialGradient(p.x - p.r * .3, y - p.r * .3, p.r * .2, p.x, y, p.r); rg.addColorStop(0, `hsl(${p.hue},90%,75%)`); rg.addColorStop(1, `hsl(${p.hue},70%,38%)`);
+          cx.fillStyle = rg; cx.beginPath(); cx.arc(p.x, y, p.r, 0, 6.283); cx.fill();
+        }
+        for (const h of holes) { const y = Y(h.y); if (y < -40 || y > H + 40) continue; cx.fillStyle = '#000'; cx.beginPath(); cx.arc(h.x, y, h.r, 0, 6.283); cx.fill(); cx.strokeStyle = `rgba(248,113,113,${.5 + Math.sin(t * 6) * .3})`; cx.lineWidth = 2; cx.beginPath(); cx.arc(h.x, y, h.r + 3 + Math.sin(t * 6) * 2, 0, 6.283); cx.stroke(); }
+        for (const st of stars) { if (st.got) continue; const y = Y(st.y); if (y < -20 || y > H + 20) continue; cx.fillStyle = '#fde047'; cx.beginPath(); cx.moveTo(st.x, y - 8); cx.lineTo(st.x + 5, y); cx.lineTo(st.x, y + 8); cx.lineTo(st.x - 5, y); cx.fill(); }
+        const sx = ship.x, sy = Y(ship.y), tx = -Math.sin(ship.ang) * ship.dir, ty = Math.cos(ship.ang) * ship.dir;
+        trail.forEach((q, i) => { cx.fillStyle = `rgba(244,114,182,${i / 36})`; cx.beginPath(); cx.arc(q.x, Y(q.y), 1.5 + i / 8, 0, 6.283); cx.fill(); });
+        if (!over && ship.mode === 'orbit') { cx.setLineDash([3, 6]); cx.strokeStyle = 'rgba(255,255,255,.45)'; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(sx, sy); cx.lineTo(sx + tx * 200, sy + ty * 200); cx.stroke(); cx.setLineDash([]); }
+        const hd = ship.mode === 'orbit' ? Math.atan2(ty, tx) : Math.atan2(ship.vy, ship.vx);
+        cx.save(); cx.translate(sx, sy); cx.rotate(hd); cx.fillStyle = '#fff'; cx.beginPath(); cx.moveTo(9, 0); cx.lineTo(-6, 6); cx.lineTo(-3, 0); cx.lineTo(-6, -6); cx.closePath(); cx.fill(); cx.restore();
+        for (const q of parts) { cx.globalAlpha = Math.max(0, q.l); cx.fillStyle = q.c; cx.fillRect(q.x - 2, Y(q.y) - 2, 4, 4); } cx.globalAlpha = 1;
+        cx.restore();
+        cx.font = '700 16px Inter, sans-serif'; cx.textBaseline = 'top'; cx.fillStyle = '#fff'; cx.textAlign = 'left'; cx.fillText(String(score), 8, 8);
+        cx.textAlign = 'right'; cx.fillText('❤'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives)), W - 8, 8);
+        cx.textAlign = 'center'; cx.fillText('⏱ ' + Math.max(0, Math.ceil(DUR - t)) + (streak >= 3 ? '  ×' + mult() : ''), W / 2, 8);
+        if (mt > 0 && msg) { cx.globalAlpha = Math.min(1, mt * 2); cx.textBaseline = 'middle'; cx.font = '700 24px Inter, sans-serif'; cx.fillStyle = over ? '#fff' : '#fde047'; cx.fillText(msg, W / 2, H * .35); cx.globalAlpha = 1; }
+      };
+      const stop = gloop(dt => { if (!over) step(dt); else for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.l -= dt * 2; } // @dbg
+        draw(); });
+      const pd = e => { if (e.target.closest && e.target.closest('button')) return; e.preventDefault(); launch(); };
+      const kd = e => { if (e.code === 'Space') { e.preventDefault(); launch(); } };
+      v.ov.addEventListener('pointerdown', pd); document.addEventListener('keydown', kd);
+      return () => { stop(); timers.forEach(clearTimeout); v.ov.removeEventListener('pointerdown', pd); document.removeEventListener('keydown', kd); restore(); };
+    };
+
     // живая дуэль в играх-движках
     function engineDuel() {
       const gen = D.gen, unit = GAMES[D.game][2]; let c = 3; D.ov.onclick = null; drawHud();
@@ -1846,7 +2104,9 @@ async function parseArchive(zip, prevFollowers, hintUser) {
       swarm: ['🧛 Рой', '75 секунд, у всех одинаковые волны и улучшения, побеждает больше очков', 'очков'],
       brick: ['🧱 Неон-брейк', '90 секунд, у всех одинаковые уровни и бонусы, побеждает больше очков', 'очков'],
       rush: ['🌆 Неон-забег', '60 секунд, у всех одинаковая трасса, побеждает больше очков', 'очков'],
-      swing: ['🕸️ Паутина', '60 секунд, у всех одинаковые точки и звёзды, побеждает больше очков', 'очков']
+      swing: ['🕸️ Паутина', '60 секунд, у всех одинаковые точки и звёзды, побеждает больше очков', 'очков'],
+      rhythm: ['🎵 Неон-ритм', '60 секунд, у всех одна и та же мелодия и ноты, побеждает больше очков', 'очков'],
+      orbit: ['🪐 Орбита', '60 секунд, у всех одинаковые планеты, звёзды и дыры, побеждает больше очков', 'очков']
     };
     const OVCSS = 'position:fixed;inset:0;z-index:100;background:#18181b;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;user-select:none;touch-action:manipulation;overflow-y:auto';
     let lobby = null, ONLINE = {}, D = null;
